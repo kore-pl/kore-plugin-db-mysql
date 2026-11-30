@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"syscall"
 	"time"
 
 	"github.com/pengtang1024/kore/pkg/pluginapi"
@@ -40,6 +41,39 @@ func timeoutError(d time.Duration) *OpError {
 	op := opErrorf(pluginapi.E_UPSTREAM, "操作超时（%s），已终止 mysql 客户端", d)
 	op.cause = context.DeadlineExceeded
 	return op
+}
+
+// emptyStderrText 是 stderr 无任何可展示内容时的占位文案（0.5.x 起的对外文案，保持不变）。
+const emptyStderrText = "mysql 客户端无错误输出"
+
+// diskFullHint 是磁盘满（ENOSPC）的统一可操作提示。
+//
+// 为什么把两处磁盘都列出来：ENOSPC 既可能落在插件的导出目标分区（客户端写 stdout 失败），
+// 也可能来自 MySQL 服务端数据目录（服务端把 errno 28 原样回给客户端，例如
+// 「ERROR 3 (HY000): Error writing file ... (Errcode: 28)」）。只提示其中一处会让运维
+// 查错机器；同时给可执行的迁徙项（KORE_DB_EXPORT_DIR），才叫可操作提示。
+const diskFullHint = "请清理磁盘空间后重试（检查导出目标分区 KORE_DB_EXPORT_DIR 与 MySQL 数据目录所在分区）"
+
+// signalTerminationMessage 生成「进程被信号 N 终止」统一文案。
+//
+// 真实路径（execError）的 N 来自子进程 WaitStatus；合成路径（classify 的 FaultKill）
+// 固定 SIGKILL=9。两条路径共用本函数 = 同一故障同一文案，测试断言只需维护一份。
+func signalTerminationMessage(signal int, detail string) string {
+	message := fmt.Sprintf("进程被信号 %d 终止（signal: %s）", signal, syscall.Signal(signal).String())
+	if detail != "" {
+		message += "：" + detail
+	}
+	return message
+}
+
+// diskFullMessage 生成磁盘满统一文案：错误码由调用方给（统一 E_INTERNAL），
+// 文案统一为「磁盘空间不足（ENOSPC）」+ 详情 + 可操作提示。
+func diskFullMessage(detail string) string {
+	message := "磁盘空间不足（ENOSPC）"
+	if detail != "" {
+		message += "：" + detail
+	}
+	return message + "；" + diskFullHint
 }
 
 // errorText 把执行面错误压成可放进 per-instance error 字段的文本（不含密码）。

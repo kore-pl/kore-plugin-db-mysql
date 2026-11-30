@@ -8,7 +8,7 @@ import (
 
 // TestTimeoutFault 注入调用超时，期望四方法返回 E_UPSTREAM。
 func TestTimeoutFault(t *testing.T) {
-	assertFault(t, mysqlop.FaultTimeout, "E_UPSTREAM", "超时")
+	assertFault(t, mysqlop.FaultTimeout, timeoutContract)
 }
 
 // TestTimeoutSanity 无故障时方法应正常返回，防止超时测试假通过。

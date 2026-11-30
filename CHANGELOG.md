@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.2 (2026-12-01)
+
+- fix(错误契约): `Client.execError` 对 `*exec.ExitError` 且 `WaitStatus.Signaled()` 的失败给出**信号号**——旧实现只带 stderr（被杀进程 stderr 为空）→ 落成「mysql 客户端失败: mysql 客户端无错误输出」，运维看不出「被信号杀死」；现为 `E_UPSTREAM` +「进程被信号 N 终止（signal: xxx）」，N 取自真实 `WaitStatus`（不写死 9）。信号分支优先于 stderr 匹配：进程先写 ENOSPC 再被杀，归因仍落在真正终结它的事件上
+- fix(错误契约): stderr 命中 ENOSPC（`No space left on device` / `ENOSPC`）或错误本身是 `syscall.ENOSPC` 时，错误码由 `E_UPSTREAM` 改为 **`E_INTERNAL`**，文案统一为「磁盘空间不足（ENOSPC）」+ 逐字保留内核/工具原文 + 可操作提示（`KORE_DB_EXPORT_DIR` 导出分区与 MySQL 数据目录所在分区）——写盘失败是宿主侧问题，不是上游 MySQL 故障
+- fix(契约统一): `call.go` 的 `classify` 与 `client.go` 的 `execError` 共用文案函数 `signalTerminationMessage` / `diskFullMessage`。此前同一物理故障在合成/真实两条路径上给出不同文案与不同错误码：合成 `FaultDisk` → `E_INTERNAL`「磁盘满」，真实 ENOSPC → `E_UPSTREAM`「No space left on device」
+- test(三向契约): 新增 `internal/mysqlop/exec_error_test.go`（真实子进程：SIGKILL / ENOSPC / 普通失败三向直接断言 `execError` 映射）与 `tests/fault/errcontract_test.go`（生产 Client 路径：`TestErrorContractSignaled` / `TestErrorContractENOSPC` / `TestErrorContractOrdinaryFailure`，最后一例为负向对照——新分支不得吞掉普通失败）
+- test(断言统一): `tests/fault/helper_test.go` 新增 `faultContract` 契约常量（kill/disk/timeout/cgroup），合成注入与真实故障用例共用 `assertFaultContract`；真实 SIGKILL 用例断言由「mysql 客户端失败」升级为「进程被信号 9 终止（signal: killed）」，真实 ENOSPC 用例由 `E_UPSTREAM` 改为 `E_INTERNAL` 并校验可操作提示。**未放宽任何既有断言**：13 个方法面覆盖数量不变，只增不减
+- test(真跑取证): `KORE_REAL_FAULT=1 go test -count=1 ./tests/fault/...` exit 0——真实子进程 `kill -9` 后方法返回「进程被信号 9 终止（signal: killed）」；64 KiB tmpfs 真实内核 ENOSPC 返回 `E_INTERNAL`「磁盘空间不足（ENOSPC）：dd: IO error: No space left on device；请清理磁盘空间后重试（检查导出目标分区 KORE_DB_EXPORT_DIR 与 MySQL 数据目录所在分区）」且无半写残留
+- chore: 版本 0.5.3 → 0.6.2（错误码口径变更 = 行为变更，minor），`info.json` / `manifest.json` 同步；`make dist` 连跑两次 sha256 相同（位级可复现）
+
 ## 0.5.3 (2026-11-25)
 
 - docs(l10n): 新增 zh/en/es/fr/de/ru/pt 七语 locale 与 docs/DETAIL 文档，README 顶部加语言切换行（无日语、无 ja 文件）

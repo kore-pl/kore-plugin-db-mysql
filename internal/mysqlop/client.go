@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/pengtang1024/kore/pkg/pluginapi"
@@ -443,7 +444,48 @@ func attributeProbeError(err error) (probeAttribution, string) {
 	return probeUnknown, probeUnknownPrefix + text
 }
 
+// enospcMarkers 是「磁盘满」在子进程 stderr 里的稳定片段：libc strerror("ENOSPC") 的
+// 英文原文（dd / mysqldump / 内核都这么写），以及 errno 符号本身。
+//
+// 为什么在 stderr 上判：导出时子进程直接写插件的导出文件（cmd.Stdout = file），ENOSPC
+// 由内核在子进程写路径上返回，Go 侧只拿到非零退出码 + stderr，拿不到 errno。
+var enospcMarkers = []string{"No space left on device", "ENOSPC"}
+
+// isDiskFullFailure 判断一次执行失败是不是磁盘满：优先结构化（错误本身是 ENOSPC），
+// 其次看 stderr 里的内核/工具原文。命中即归 E_INTERNAL（宿主写盘失败，不是上游 MySQL 故障）。
+func isDiskFullFailure(err error, stderr string) bool {
+	if errors.Is(err, syscall.ENOSPC) {
+		return true
+	}
+	for _, marker := range enospcMarkers {
+		if strings.Contains(stderr, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// stderrDetail 返回可拼接进错误文案的 stderr 详情：脱敏、过滤 WARNING、截断 500 字符；
+// 没有任何可展示内容时返回空串，让调用方省略详情（避免「磁盘空间不足：mysql 客户端无错误输出」）。
+func stderrDetail(stderr string, secrets ...string) string {
+	if strings.TrimSpace(stderr) == "" {
+		return ""
+	}
+	detail := sanitizeStderr(stderr, secrets...)
+	if detail == emptyStderrText {
+		return ""
+	}
+	return detail
+}
+
 // execError 把客户端启动/执行失败映射为协议错误；stderr 先脱敏再截断。
+//
+// 错误契约（0.6.2 起，与 call.go 的 classify 共用文案函数）：
+//  1. 找不到客户端（*exec.Error）→ E_UNSUPPORTED（装客户端或用 KORE_MYSQL_BIN 指路径）；
+//  2. fork/exec 本地进程创建失败 → E_UPSTREAM（带 errno，宿主预算问题）；
+//  3. 子进程被信号终止（WaitStatus.Signaled）→ E_UPSTREAM +「进程被信号 N 终止（signal: xxx）」；
+//  4. stderr/err 命中 ENOSPC → E_INTERNAL +「磁盘空间不足」+ 可操作提示；
+//  5. 其它 → E_UPSTREAM +「mysql 客户端失败: <stderr>」。
 func (c *Client) execError(err error, password, stderr string) *OpError {
 	var execErr *exec.Error
 	if errors.As(err, &execErr) {
@@ -457,6 +499,22 @@ func (c *Client) execError(err error, password, stderr string) *OpError {
 	// 并发用例也据此只对本地创建错误重试（断言强度不变）。
 	if isLocalForkFailure(err) {
 		op := opErrorf(pluginapi.E_UPSTREAM, "本地进程创建失败（%s）: %v", c.bin, err)
+		op.cause = err
+		return op
+	}
+	// 信号终止优先于 stderr 匹配：进程被 SIGKILL 时 stderr 通常为空，但若它先写了
+	// ENOSPC 再被杀，终止原因仍是信号——归因必须落在真正终结进程的事件上。
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+			op := opErrorf(pluginapi.E_UPSTREAM, "%s",
+				signalTerminationMessage(int(status.Signal()), stderrDetail(stderr, password)))
+			op.cause = err
+			return op
+		}
+	}
+	if isDiskFullFailure(err, stderr) {
+		op := opErrorf(pluginapi.E_INTERNAL, "%s", diskFullMessage(stderrDetail(stderr, password)))
 		op.cause = err
 		return op
 	}
@@ -486,7 +544,7 @@ func sanitizeStderr(stderr string, secrets ...string) string {
 		}
 	}
 	if message == "" {
-		message = "mysql 客户端无错误输出"
+		message = emptyStderrText
 	}
 	if runes := []rune(message); len(runes) > 500 {
 		message = string(runes[:500]) + "…"

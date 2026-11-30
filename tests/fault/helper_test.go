@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/pengtang1024/kore-plugin-db-mysql/internal/mysqlop"
@@ -172,8 +173,49 @@ var methods = []struct {
 	{"slowlog", "db-mysql.slowlog", `{"instance":"primary"}`},
 }
 
-// assertFault 对每个方法注入故障，断言返回 nil 结果 + 预期错误码与类别关键词。
-func assertFault(t *testing.T, kind mysqlop.FaultKind, wantCode, wantHint string) {
+// faultContract 是「同一故障、同一错误契约」的唯一真源：合成注入（faultExecutor）与
+// 真实故障（真实子进程 SIGKILL / 内核 ENOSPC）共用同一份期望——错误码 + 文案片段。
+//
+// 为什么不在两条路径各写一份断言：0.6.1 之前合成路径断言 E_INTERNAL「磁盘满」，真实
+// 路径却是 E_UPSTREAM「No space left on device」，同一物理故障给出两个协议码；把期望
+// 收敛到契约常量后，任一条路径改文案都会让另一条真实用例立刻变红。
+type faultContract struct {
+	code      string
+	fragments []string
+}
+
+var (
+	// killContract：进程被信号 9 终止（真实 SIGKILL 的 N 来自 WaitStatus，合成固定 SIGKILL）。
+	killContract = faultContract{
+		code:      pluginapi.E_UPSTREAM,
+		fragments: []string{"进程被信号 9 终止", "（signal: killed）"},
+	}
+	// diskContract：磁盘满统一 E_INTERNAL +「磁盘空间不足」+ 可操作提示（真实内核 ENOSPC 同契）。
+	diskContract = faultContract{
+		code:      pluginapi.E_INTERNAL,
+		fragments: []string{"磁盘空间不足", "KORE_DB_EXPORT_DIR"},
+	}
+	// timeoutContract / cgroupContract：本轮未转真，只固化合成侧现状（pending 债务仍登记）。
+	timeoutContract = faultContract{code: pluginapi.E_UPSTREAM, fragments: []string{"超时"}}
+	cgroupContract  = faultContract{code: pluginapi.E_UNSUPPORTED, fragments: []string{"cgroup"}}
+)
+
+// assertFaultContract 断言一次失败符合给定契约：错误码相等且文案含全部片段。
+// 合成用例与真实用例都调它——契约只有一份。
+func assertFaultContract(t *testing.T, code, message string, contract faultContract) {
+	t.Helper()
+	if code != contract.code {
+		t.Fatalf("错误码=%q，期望 %q（message=%q）", code, contract.code, message)
+	}
+	for _, fragment := range contract.fragments {
+		if !strings.Contains(message, fragment) {
+			t.Fatalf("错误信息 %q 未含契约片段 %q（错误码 %q）", message, fragment, code)
+		}
+	}
+}
+
+// assertFault 对每个方法注入故障，断言返回 nil 结果 + 符合契约的错误码与文案。
+func assertFault(t *testing.T, kind mysqlop.FaultKind, contract faultContract) {
 	t.Helper()
 	exec := faultExecutor{kind: kind}
 	for _, m := range methods {
@@ -185,27 +227,9 @@ func assertFault(t *testing.T, kind mysqlop.FaultKind, wantCode, wantHint string
 			if result != nil {
 				t.Fatalf("%s 出错时不应带结果: %s", m.method, result)
 			}
-			if perr.Code != wantCode {
-				t.Fatalf("%s 错误码=%q，期望 %q（message=%q）", m.method, perr.Code, wantCode, perr.Message)
-			}
-			if !contains(perr.Message, wantHint) {
-				t.Fatalf("%s 错误信息 %q 未含类别关键词 %q", m.method, perr.Message, wantHint)
-			}
+			assertFaultContract(t, perr.Code, perr.Message, contract)
 		})
 	}
-}
-
-// contains 是 strings.Contains 的本地封装。
-func contains(s, sub string) bool {
-	if len(sub) > len(s) {
-		return false
-	}
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return true
-		}
-	}
-	return false
 }
 
 // sanityNoFault 验证无故障时四方法正常返回，证明故障断言不是"永远失败"的假通过。

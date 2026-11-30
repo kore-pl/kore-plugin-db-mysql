@@ -1,8 +1,8 @@
 //go:build linux
 
 // 真实 ENOSPC 用例：导出目录是 64 KiB tmpfs，mysqldump 替身把 dump 写满该文件系统，
-// 由内核返回真实 ENOSPC。断言：方法返回含 errno 原文的可读错误、绝不静默成功、
-// 失败后不残留半写文件。
+// 由内核返回真实 ENOSPC。断言：方法返回 E_INTERNAL +「磁盘空间不足」+ 可操作提示
+// （与合成 diskContract 同一契约）、含 errno 原文、绝不静默成功、失败后不残留半写文件。
 //
 // 挂 64 KiB tmpfs 需要 CAP_SYS_ADMIN，因此父用例用 `unshare -rm` 复跑本测试二进制、
 // 只执行子用例；父进程只做环境探测与结论转述，子进程里的断言全是硬失败（不 skip），
@@ -127,7 +127,10 @@ func requireENOSPCExport(t *testing.T, exportDir string) {
 	cfg := realConfig(exportDir, "mysql", dump)
 	raw, perr := mysqlop.Call("db-mysql.export",
 		json.RawMessage(`{"instance":"primary","database":"kore_fault","file_path":"dump.sql"}`), cfg, nil)
-	requireReadableFailure(t, callOutcome{raw: raw, perr: perr}, pluginapi.E_UPSTREAM, "No space left on device")
+	// 真实内核 ENOSPC 与合成 FaultDisk 共用 diskContract：E_INTERNAL +「磁盘空间不足」
+	// + 可操作提示（0.6.1 之前这里落 E_UPSTREAM，与合成用例的 E_INTERNAL 自相矛盾）。
+	requireReadableFailure(t, callOutcome{raw: raw, perr: perr}, pluginapi.E_INTERNAL, "No space left on device")
+	assertFaultContract(t, perr.Code, perr.Message, diskContract)
 
 	// 证据 3：无半写——失败路径必须删除半成品文件，目录不留任何残留。
 	target := filepath.Join(exportDir, "dump.sql")

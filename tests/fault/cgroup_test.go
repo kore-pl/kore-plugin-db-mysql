@@ -8,5 +8,5 @@ import (
 
 // TestCgroupLimitFault 注入 cgroup 超限，期望四方法返回 E_UNSUPPORTED。
 func TestCgroupLimitFault(t *testing.T) {
-	assertFault(t, mysqlop.FaultCgroup, "E_UNSUPPORTED", "cgroup")
+	assertFault(t, mysqlop.FaultCgroup, cgroupContract)
 }

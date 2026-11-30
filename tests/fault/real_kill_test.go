@@ -49,7 +49,10 @@ func TestRealKill9NoSilentSuccess(t *testing.T) {
 	}
 
 	outcome := awaitCall(t, out)
-	requireReadableFailure(t, outcome, pluginapi.E_UPSTREAM, "mysql 客户端失败")
+	// 方法级与合成用例共用 killContract：真实 SIGKILL 也必须给出「进程被信号 9 终止
+	// （signal: killed）」，而不是含糊的「客户端无错误输出」。
+	requireReadableFailure(t, outcome, pluginapi.E_UPSTREAM)
+	assertFaultContract(t, outcome.perr.Code, outcome.perr.Message, killContract)
 	if strings.Contains(outcome.perr.Message, "超时") {
 		t.Fatalf("错误落到超时分支，说明子进程不是被 SIGKILL 终止的：%q", outcome.perr.Message)
 	}

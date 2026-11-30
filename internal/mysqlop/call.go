@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"syscall"
 
 	"github.com/pengtang1024/kore/pkg/pluginapi"
 )
@@ -119,11 +120,15 @@ func classify(err error) *pluginapi.Error {
 	if errors.As(err, &faultErr) {
 		switch faultErr.Kind {
 		case FaultKill:
-			return upstream("进程被信号 9 终止: " + faultErr.Message)
+			// 合成路径固定 SIGKILL：与真实 execError 共用 signalTerminationMessage，
+			// 同一故障在合成/真实两条路径上文案一致（运维无需区分来源）。
+			return upstream(signalTerminationMessage(int(syscall.SIGKILL), faultErr.Message))
 		case FaultTimeout:
 			return upstream("调用超时: " + faultErr.Message)
 		case FaultDisk:
-			return internalErr("磁盘满: " + faultErr.Message)
+			// 与真实 ENOSPC（execError）共用 diskFullMessage：错误码统一 E_INTERNAL，
+			// 文案统一「磁盘空间不足」+ 可操作提示。
+			return internalErr(diskFullMessage(faultErr.Message))
 		case FaultCgroup:
 			return unsupported("cgroup 限额触发: " + faultErr.Message)
 		}
