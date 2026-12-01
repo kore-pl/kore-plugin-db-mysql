@@ -88,7 +88,12 @@ func newCgroupOOMRun(t *testing.T) *cgroupOOMRun {
 	run.cfg.Bin = bin
 	run.cfg.DumpBin = bin
 	run.cfg.Timeout = realCgroupCallBudget
-	t.Cleanup(func() { _ = exec.Command("systemctl", "--user", "stop", run.unit).Run() })
+	t.Cleanup(func() {
+		_ = exec.Command("systemctl", "--user", "stop", run.unit).Run()
+		// stop 只停单元、不清 failed 记账：OOM 产物必须 reset-failed 才算收干净。
+		resetFailedFaultScope(run.unit)
+		assertNoOwnFailedScopes(t)
+	})
 	return run
 }
 
@@ -97,6 +102,7 @@ func newCgroupOOMRun(t *testing.T) *cgroupOOMRun {
 func requireUserScopeMemoryLimit(t *testing.T, systemdRun, sh string) {
 	t.Helper()
 	unit := cgroupUnitName("probe")
+	registerFaultScopeCleanup(t, unit)
 	probe := `p="/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)"; ` +
 		`printf "max=%s swapmax=%s\n" "$(cat "$p/memory.max")" "$(cat "$p/memory.swap.max")"`
 	out, err := exec.Command(systemdRun,
@@ -129,7 +135,7 @@ func requireUserJournal(t *testing.T) {
 
 // cgroupUnitName 生成一次性的 transient scope 名：带进程号与纳秒时间戳，避免并发冲突。
 func cgroupUnitName(kind string) string {
-	return fmt.Sprintf("kore-dbm-cg-%s-%d-%d", kind, os.Getpid(), time.Now().UnixNano())
+	return newFaultScopeUnit("cg-" + kind)
 }
 
 // cgroupRunnerScript 是插件视角的 mysql 客户端替身：登记 PID 后 exec 进 systemd-run，
