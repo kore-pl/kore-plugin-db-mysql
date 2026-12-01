@@ -195,7 +195,11 @@ var (
 		code:      pluginapi.E_INTERNAL,
 		fragments: []string{"磁盘空间不足", "KORE_DB_EXPORT_DIR"},
 	}
-	// timeoutContract / cgroupContract：本轮未转真，只固化合成侧现状（pending 债务仍登记）。
+	// timeoutContract / cgroupContract：合成注入侧的现状契约（13 方法面的
+	// FaultKind→协议码映射）。真实超时（real_timeout_test.go）复用 timeoutContract 的
+	// 「超时」片段，并额外硬断言生产文案「操作超时（100ms）…已终止 mysql 客户端」；
+	// 真实 cgroup OOM（real_cgroup_test.go）由内核 SIGKILL 终结，归 killContract——合成
+	// cgroup 的 E_UNSUPPORTED 只表示「插件不自己实现 cgroup 限额」，不是真实 OOM 的协议码。
 	timeoutContract = faultContract{code: pluginapi.E_UPSTREAM, fragments: []string{"超时"}}
 	cgroupContract  = faultContract{code: pluginapi.E_UNSUPPORTED, fragments: []string{"cgroup"}}
 )
