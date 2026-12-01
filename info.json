@@ -1,7 +1,7 @@
 {
   "id": "db-mysql",
   "name": "MySQL/MariaDB 管理插件",
-  "version": "0.6.2",
+  "version": "0.7.1",
   "protocol": "kore.plugin.v1",
   "lifecycle": "lazy",
   "depth_level": "production",
@@ -25,7 +25,17 @@
     "db-mysql.grant": "system:admin",
     "db-mysql.export": "system:admin",
     "db-mysql.import": "system:admin",
-    "db-mysql.slowlog": "system:read"
+    "db-mysql.slowlog": "system:read",
+    "db-mysql.tables": "system:read",
+    "db-mysql.tableRows": "system:read",
+    "db-mysql.describeTable": "system:read",
+    "db-mysql.indexes": "system:read",
+    "db-mysql.explain": "system:read",
+    "db-mysql.insertRow": "system:admin",
+    "db-mysql.updateRow": "system:admin",
+    "db-mysql.deleteRow": "system:admin",
+    "db-mysql.createIndex": "system:admin",
+    "db-mysql.dropIndex": "system:admin"
   },
   "triggers": [],
   "requires_kore": ">=0.1.0 <0.2.0",
@@ -41,5 +51,5 @@
   "scenario_tags": [
     "data"
   ],
-  "size_bytes": 1583092
+  "size_bytes": 1621583
 }

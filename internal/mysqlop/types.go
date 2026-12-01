@@ -97,6 +97,21 @@ type Executor interface {
 	Grant(instance InstanceConfig, user, host, database string, privileges []string) error
 	Export(instance InstanceConfig, database string, tables []string, filePath string) (int64, error)
 	Import(instance InstanceConfig, database, filePath string) error
+
+	Tables(instance InstanceConfig, database string) ([]string, error)
+	TableRows(instance InstanceConfig, database, table string, whereSQL, orderSQL string, whereValues []string, offset, pageSize int) (TableRowsResult, error)
+	TableCount(instance InstanceConfig, database, table, whereSQL string, whereValues []string) (int64, error)
+	// InsertRow/UpdateRow 接收显式类型值（[]TableRowValue）而不是已绑定的字符串：
+	// kind=null 的值不产生绑定项，若在调用层先压成 []string 再由执行面还原成
+	// 全部 string，NULL 会丢失并让 columns/values 数量不一致（0.7.0 收口修复）。
+	InsertRow(instance InstanceConfig, database, table string, columns []string, values []TableRowValue) (int64, error)
+	UpdateRow(instance InstanceConfig, database, table string, columns []string, values []TableRowValue, whereSQL string, whereValues []string) (int64, error)
+	DeleteRow(instance InstanceConfig, database, table, whereSQL string, whereValues []string) (int64, error)
+	DescribeTable(instance InstanceConfig, database, table string) (TableSchema, error)
+	Indexes(instance InstanceConfig, database, table string) ([]TableIndexSchema, error)
+	CreateIndex(instance InstanceConfig, database, table, name string, columns []TableIndexColumn, unique bool) error
+	DropIndex(instance InstanceConfig, database, table, name string) error
+	Explain(instance InstanceConfig, database, sql string, limit int) (ExplainResult, error)
 }
 
 // InstancesResult 是 db-mysql.instances 的结构化结果。

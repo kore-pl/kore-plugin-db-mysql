@@ -103,6 +103,44 @@ MySQL/MariaDB 管理插件：真实探测实例、列库、执行只读查询、
 - `grant`：`GRANT <privs> ON \`db\`.* TO 'u'@'h'`；权限白名单 `SELECT/INSERT/UPDATE/DELETE/CREATE/DROP/ALTER/INDEX/EXECUTE`，**明确拒绝 `ALL PRIVILEGES`、`ALL` 与 `GRANT OPTION`**（授权不可再转授）；权限去空、去重、统一大写。
 - 所有写方法的 `database` / `name` / `table` / `charset` / `collation` 都过同一套白名单正则；拼 SQL 时标识符再用反引号包裹，绝不让用户输入以带引号字符串形式进入 SQL。
 
+### 表 / 行 / 索引 / EXPLAIN（0.7.0，0.7.1 真机修复）
+
+只读（`system:read`）：
+
+| 方法 | 入参 | 结果 |
+| --- | --- | --- |
+| `db-mysql.tables` | `instance`（可选）、`database`（必填） | `{instance,database,tables:[...],count}` |
+| `db-mysql.tableRows` | `instance`、`database`、`table`、`where[]`（可选）、`order[]`（可选）、`page`（默认 1）、`page_size`（默认 50，**上限 200**） | `{instance,database,table,columns,rows,count,page,page_size,row_count,truncated}` |
+| `db-mysql.describeTable` | `instance`、`database`、`table` | `{instance,database,table,engine,charset,collation,row_format,comment,columns[],indexes[],primary_key[],foreign_keys[],create_sql}`；`columns[]` 每项含 `default_value` 与 `default_is_null`（后者区分「无默认值」与「默认值是空串」） |
+| `db-mysql.indexes` | `instance`、`database`、`table` | `{instance,database,table,indexes:[{name,unique,type,method,columns:[{column,sub_part}],comment,visible}],count}` |
+| `db-mysql.explain` | `instance`、`sql`（只读）、`database`（可选） | `{instance,database,sql,columns,rows,row_count,truncated}` |
+
+写入（`system:admin`）：
+
+| 方法 | 入参 | 确认语义 |
+| --- | --- | --- |
+| `db-mysql.insertRow` | `database`、`table`、`columns[]`、`values[]`（`{kind,value}`） | `confirm=true` |
+| `db-mysql.updateRow` | 上述 + `primary_key[]` | `confirm=true` + 主键定位 |
+| `db-mysql.deleteRow` | `database`、`table`、`primary_key[]` | `confirm=true` + 主键定位 |
+| `db-mysql.createIndex` | `database`、`table`、`name`、`columns[]`（≤16）、`unique` | `confirm=true` + `confirm_text="CREATE INDEX"` |
+| `db-mysql.dropIndex` | `database`、`table`、`name` | `confirm=true` + `confirm_text="DROP INDEX"` |
+
+行写入的 `values[]` 是**显式类型值** `{kind, value}`，`kind ∈ null/string/number/bool`——对外 schema 不使用 `any`/`object`。`kind=null` 落成 SQL `NULL` 字面量、不产生绑定项；`kind=number` 只接受十进制字面量（`1 OR 1=1` 直接 `E_INVALID`）。`where[]` 的形状是 `{column,op,value}`，`op ∈ =/!=/>/>=/</<=/LIKE`（≤20 条）；`order[]` 是 `{column,direction}`（`asc`/`desc`，≤8 列）。
+
+行为约定：
+
+- **标识符白名单**：库名 / 表名 / 列名 / 索引名都只允许 `[a-zA-Z0-9_]`（列名与索引名 ≤64，索引列 ≤16），通过后再用反引号包裹；引号、反引号、分号、空白一律 `E_INVALID`。
+- **全参数化**：DML/DDL 模板只含 `?` 占位符，绑定值在**单点**（`renderBoundStatement`）按服务端 `sql_mode` 转义后经 stdin 下发；用户值不进 argv、不进模板。
+- **禁 `SELECT *`**：`tableRows` 先从 `information_schema.COLUMNS` 读显式列名再拼列清单。
+- **系统库禁写**：`mysql` / `information_schema` / `performance_schema` / `sys` 的写操作在任何 confirm 下都是 `E_UNAUTHORIZED`；**只读不受限**（巡检与只读审计仍可用）。
+- **分页上限 200**：`page_size` 缺省 50、`0` 取缺省、`>200` 或 `<1` 一律 `E_INVALID`；`count` 由独立 `COUNT(*)` 得出，不受分页影响；`truncated` = 本页末尾之后仍有行。
+- **`primary_key` 精确定位**：update/delete 必须给显式主键条件（≤8 列），**拒绝 `LIKE` 与 `null`**，避免「按模糊条件批量删」。
+- **EXPLAIN 只补一次前缀**：只有 `SELECT` 会加 `EXPLAIN` 前缀；`SHOW` / `EXPLAIN` 原样透传（旧实现无条件加前缀会把 `SHOW TABLES` 变成 `EXPLAIN SHOW TABLES` 的语法错）。
+- **NULL 判等走 `IS NULL`**：`where[]` 里 `op:"="` 配 `value:{kind:"null"}` 生成 `col IS NULL`，`op:"!="` 生成 `col IS NOT NULL`（SQL 三值逻辑下 `col = NULL` 恒不成立）；其它比较操作符配 null 返回 `E_INVALID`。
+- **零行也返回列清单**：`mysql --batch` 对零行结果不输出表头，`tableRows` 从 `information_schema` 回填 `columns`，因此 `rows:[]` 时 `columns` 仍是完整表结构。
+- **列数硬上限 1024**：超过即 `E_UNSUPPORTED`，不会静默截断列清单（MySQL 单表硬上限 1017）。
+- **MySQL / MariaDB 方言自适应**：按 `VERSION()` 识别服务端（按实例端点缓存）。MariaDB 的 `information_schema.STATISTICS` 无 `IS_VISIBLE` 列，索引查询改用常量占位；MariaDB 的 `COLUMN_DEFAULT` 字符串带引号原文（`'4'` / `''` / `'it''s'`），`describeTable` 归一成裸文本，与 MySQL 输出一致。
+
 ## 导入导出
 
 - 目录白名单：`file_path` 必须落在 **`KORE_DB_EXPORT_DIR`** 下；未设置时默认 `<KORE_STATE_DIR>/exports`。两者都没有时方法返回 `E_INVALID` 并说明该配哪个变量。

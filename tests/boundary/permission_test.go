@@ -34,6 +34,12 @@ func TestPermissionCapabilityGate(t *testing.T) {
 		{"grant", "db-mysql.grant", `{"instance":"primary","user":"kore_perm_user","database":"kore_perm","privileges":["SELECT"]}`},
 		{"export", "db-mysql.export", `{"instance":"primary","database":"kore_perm","file_path":"perm.sql"}`},
 		{"import", "db-mysql.import", `{"instance":"primary","database":"kore_perm","file_path":"perm.sql"}`},
+		// 表/行/索引写方法（0.7.0 新增）：同样必须过 system:admin 门控。
+		{"insertRow", "db-mysql.insertRow", `{"instance":"primary","database":"kore_perm","table":"t","columns":["id"],"values":[{"kind":"number","value":"1"}],"confirm":true}`},
+		{"updateRow", "db-mysql.updateRow", `{"instance":"primary","database":"kore_perm","table":"t","columns":["name"],"values":[{"kind":"string","value":"x"}],"primary_key":[{"column":"id","op":"=","value":{"kind":"number","value":"1"}}],"confirm":true}`},
+		{"deleteRow", "db-mysql.deleteRow", `{"instance":"primary","database":"kore_perm","table":"t","primary_key":[{"column":"id","op":"=","value":{"kind":"number","value":"1"}}],"confirm":true}`},
+		{"createIndex", "db-mysql.createIndex", `{"instance":"primary","database":"kore_perm","table":"t","name":"idx_t_id","columns":[{"column":"id"}],"confirm":true,"confirm_text":"CREATE INDEX"}`},
+		{"dropIndex", "db-mysql.dropIndex", `{"instance":"primary","database":"kore_perm","table":"t","name":"idx_t_id","confirm":true,"confirm_text":"DROP INDEX"}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -101,6 +101,50 @@ func (f faultExecutor) Import(instance mysqlop.InstanceConfig, database, filePat
 	return f.fail("import")
 }
 
+func (f faultExecutor) Tables(instance mysqlop.InstanceConfig, database string) ([]string, error) {
+	return nil, f.fail("tables")
+}
+
+func (f faultExecutor) TableRows(instance mysqlop.InstanceConfig, database, table, whereSQL, orderSQL string, whereValues []string, offset, pageSize int) (mysqlop.TableRowsResult, error) {
+	return mysqlop.TableRowsResult{}, f.fail("tableRows")
+}
+
+func (f faultExecutor) TableCount(instance mysqlop.InstanceConfig, database, table, whereSQL string, whereValues []string) (int64, error) {
+	return 0, f.fail("tableCount")
+}
+
+func (f faultExecutor) InsertRow(instance mysqlop.InstanceConfig, database, table string, columns []string, values []mysqlop.TableRowValue) (int64, error) {
+	return 0, f.fail("insertRow")
+}
+
+func (f faultExecutor) UpdateRow(instance mysqlop.InstanceConfig, database, table string, columns []string, values []mysqlop.TableRowValue, whereSQL string, whereValues []string) (int64, error) {
+	return 0, f.fail("updateRow")
+}
+
+func (f faultExecutor) DeleteRow(instance mysqlop.InstanceConfig, database, table, whereSQL string, whereValues []string) (int64, error) {
+	return 0, f.fail("deleteRow")
+}
+
+func (f faultExecutor) DescribeTable(instance mysqlop.InstanceConfig, database, table string) (mysqlop.TableSchema, error) {
+	return mysqlop.TableSchema{}, f.fail("describeTable")
+}
+
+func (f faultExecutor) Indexes(instance mysqlop.InstanceConfig, database, table string) ([]mysqlop.TableIndexSchema, error) {
+	return nil, f.fail("indexes")
+}
+
+func (f faultExecutor) CreateIndex(instance mysqlop.InstanceConfig, database, table, name string, columns []mysqlop.TableIndexColumn, unique bool) error {
+	return f.fail("createIndex")
+}
+
+func (f faultExecutor) DropIndex(instance mysqlop.InstanceConfig, database, table, name string) error {
+	return f.fail("dropIndex")
+}
+
+func (f faultExecutor) Explain(instance mysqlop.InstanceConfig, database, sql string, limit int) (mysqlop.ExplainResult, error) {
+	return mysqlop.ExplainResult{}, f.fail("explain")
+}
+
 // okExecutor 是无故障执行面，用于 sanity 反证。
 type okExecutor struct{}
 
@@ -152,6 +196,50 @@ func (okExecutor) Import(instance mysqlop.InstanceConfig, database, filePath str
 	return nil
 }
 
+func (okExecutor) Tables(instance mysqlop.InstanceConfig, database string) ([]string, error) {
+	return []string{}, nil
+}
+
+func (okExecutor) TableRows(instance mysqlop.InstanceConfig, database, table, whereSQL, orderSQL string, whereValues []string, offset, pageSize int) (mysqlop.TableRowsResult, error) {
+	return mysqlop.TableRowsResult{Columns: []string{}, Rows: []json.RawMessage{}}, nil
+}
+
+func (okExecutor) TableCount(instance mysqlop.InstanceConfig, database, table, whereSQL string, whereValues []string) (int64, error) {
+	return 0, nil
+}
+
+func (okExecutor) InsertRow(instance mysqlop.InstanceConfig, database, table string, columns []string, values []mysqlop.TableRowValue) (int64, error) {
+	return 1, nil
+}
+
+func (okExecutor) UpdateRow(instance mysqlop.InstanceConfig, database, table string, columns []string, values []mysqlop.TableRowValue, whereSQL string, whereValues []string) (int64, error) {
+	return 1, nil
+}
+
+func (okExecutor) DeleteRow(instance mysqlop.InstanceConfig, database, table, whereSQL string, whereValues []string) (int64, error) {
+	return 1, nil
+}
+
+func (okExecutor) DescribeTable(instance mysqlop.InstanceConfig, database, table string) (mysqlop.TableSchema, error) {
+	return mysqlop.TableSchema{Database: database, Table: table, Columns: []mysqlop.TableColumnSchema{}, Indexes: []mysqlop.TableIndexSchema{}, PrimaryKey: []string{}, ForeignKeys: []mysqlop.TableForeignKey{}}, nil
+}
+
+func (okExecutor) Indexes(instance mysqlop.InstanceConfig, database, table string) ([]mysqlop.TableIndexSchema, error) {
+	return []mysqlop.TableIndexSchema{}, nil
+}
+
+func (okExecutor) CreateIndex(instance mysqlop.InstanceConfig, database, table, name string, columns []mysqlop.TableIndexColumn, unique bool) error {
+	return nil
+}
+
+func (okExecutor) DropIndex(instance mysqlop.InstanceConfig, database, table, name string) error {
+	return nil
+}
+
+func (okExecutor) Explain(instance mysqlop.InstanceConfig, database, sql string, limit int) (mysqlop.ExplainResult, error) {
+	return mysqlop.ExplainResult{Columns: []string{}, Rows: []json.RawMessage{}}, nil
+}
+
 // methods 是全部方法及其合法参数（含 L2 写操作）。
 var methods = []struct {
 	name   string
@@ -171,6 +259,18 @@ var methods = []struct {
 	{"export", "db-mysql.export", `{"instance":"primary","database":"kore_fault","file_path":"fault.sql"}`},
 	{"import", "db-mysql.import", `{"instance":"primary","database":"kore_fault","file_path":"fault-seed.sql"}`},
 	{"slowlog", "db-mysql.slowlog", `{"instance":"primary"}`},
+	// 表/行/索引/EXPLAIN 方法面（0.7.0 新增）：故障注入必须覆盖全部方法，
+	// 否则新方法在四类故障下的错误契约无人守。
+	{"tables", "db-mysql.tables", `{"instance":"primary","database":"kore_fault"}`},
+	{"tableRows", "db-mysql.tableRows", `{"instance":"primary","database":"kore_fault","table":"demo"}`},
+	{"insertRow", "db-mysql.insertRow", `{"instance":"primary","database":"kore_fault","table":"demo","columns":["id"],"values":[{"kind":"number","value":"1"}],"confirm":true}`},
+	{"updateRow", "db-mysql.updateRow", `{"instance":"primary","database":"kore_fault","table":"demo","columns":["name"],"values":[{"kind":"string","value":"x"}],"primary_key":[{"column":"id","op":"=","value":{"kind":"number","value":"1"}}],"confirm":true}`},
+	{"deleteRow", "db-mysql.deleteRow", `{"instance":"primary","database":"kore_fault","table":"demo","primary_key":[{"column":"id","op":"=","value":{"kind":"number","value":"1"}}],"confirm":true}`},
+	{"describeTable", "db-mysql.describeTable", `{"instance":"primary","database":"kore_fault","table":"demo"}`},
+	{"indexes", "db-mysql.indexes", `{"instance":"primary","database":"kore_fault","table":"demo"}`},
+	{"createIndex", "db-mysql.createIndex", `{"instance":"primary","database":"kore_fault","table":"demo","name":"idx_demo_id","columns":[{"column":"id"}],"confirm":true,"confirm_text":"CREATE INDEX"}`},
+	{"dropIndex", "db-mysql.dropIndex", `{"instance":"primary","database":"kore_fault","table":"demo","name":"idx_demo_id","confirm":true,"confirm_text":"DROP INDEX"}`},
+	{"explain", "db-mysql.explain", `{"instance":"primary","database":"kore_fault","sql":"SELECT * FROM demo"}`},
 }
 
 // faultContract 是「同一故障、同一错误契约」的唯一真源：合成注入（faultExecutor）与

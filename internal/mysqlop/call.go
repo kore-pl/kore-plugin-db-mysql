@@ -53,6 +53,26 @@ func Call(method string, params json.RawMessage, cfg Config, exec Executor) (jso
 		return callImport(params, cfg, exec)
 	case "slowlog":
 		return callSlowlog(params, cfg, exec)
+	case "tables":
+		return callTables(params, cfg, exec)
+	case "tableRows":
+		return callTableRows(params, cfg, exec)
+	case "insertRow":
+		return callInsertRow(params, cfg, exec)
+	case "updateRow":
+		return callUpdateRow(params, cfg, exec)
+	case "deleteRow":
+		return callDeleteRow(params, cfg, exec)
+	case "describeTable":
+		return callDescribeTable(params, cfg, exec)
+	case "indexes":
+		return callIndexes(params, cfg, exec)
+	case "createIndex":
+		return callCreateIndex(params, cfg, exec)
+	case "dropIndex":
+		return callDropIndex(params, cfg, exec)
+	case "explain":
+		return callExplain(params, cfg, exec)
 	}
 	return nil, errNotFound(method)
 }
@@ -69,7 +89,9 @@ func businessVerb(method string) (string, bool) {
 	switch verb {
 	case "instances", "databases", "query", "exec", "status",
 		"createDatabase", "dropDatabase", "createUser", "changePassword", "dropUser", "grant",
-		"export", "import", "slowlog":
+		"export", "import", "slowlog",
+		"tables", "tableRows", "insertRow", "updateRow", "deleteRow",
+		"describeTable", "indexes", "createIndex", "dropIndex", "explain":
 		return verb, true
 	}
 	return "", false

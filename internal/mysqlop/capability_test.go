@@ -24,6 +24,16 @@ var capabilityTestExpected = map[string]string{
 	"db-mysql.grant":          "system:admin",
 	"db-mysql.export":         "system:admin",
 	"db-mysql.import":         "system:admin",
+	"db-mysql.tables":         "system:read",
+	"db-mysql.tableRows":      "system:read",
+	"db-mysql.describeTable":  "system:read",
+	"db-mysql.indexes":        "system:read",
+	"db-mysql.explain":        "system:read",
+	"db-mysql.insertRow":      "system:admin",
+	"db-mysql.updateRow":      "system:admin",
+	"db-mysql.deleteRow":      "system:admin",
+	"db-mysql.createIndex":    "system:admin",
+	"db-mysql.dropIndex":      "system:admin",
 }
 
 var capabilityTestPrivileged = map[string]bool{

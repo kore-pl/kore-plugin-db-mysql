@@ -220,6 +220,50 @@ func (e *tripwireExecutor) Import(mysqlop.InstanceConfig, string, string) error 
 	return e.hit()
 }
 
+func (e *tripwireExecutor) Tables(mysqlop.InstanceConfig, string) ([]string, error) {
+	return nil, e.hit()
+}
+
+func (e *tripwireExecutor) TableRows(mysqlop.InstanceConfig, string, string, string, string, []string, int, int) (mysqlop.TableRowsResult, error) {
+	return mysqlop.TableRowsResult{}, e.hit()
+}
+
+func (e *tripwireExecutor) TableCount(mysqlop.InstanceConfig, string, string, string, []string) (int64, error) {
+	return 0, e.hit()
+}
+
+func (e *tripwireExecutor) InsertRow(mysqlop.InstanceConfig, string, string, []string, []mysqlop.TableRowValue) (int64, error) {
+	return 0, e.hit()
+}
+
+func (e *tripwireExecutor) UpdateRow(mysqlop.InstanceConfig, string, string, []string, []mysqlop.TableRowValue, string, []string) (int64, error) {
+	return 0, e.hit()
+}
+
+func (e *tripwireExecutor) DeleteRow(mysqlop.InstanceConfig, string, string, string, []string) (int64, error) {
+	return 0, e.hit()
+}
+
+func (e *tripwireExecutor) DescribeTable(mysqlop.InstanceConfig, string, string) (mysqlop.TableSchema, error) {
+	return mysqlop.TableSchema{}, e.hit()
+}
+
+func (e *tripwireExecutor) Indexes(mysqlop.InstanceConfig, string, string) ([]mysqlop.TableIndexSchema, error) {
+	return nil, e.hit()
+}
+
+func (e *tripwireExecutor) CreateIndex(mysqlop.InstanceConfig, string, string, string, []mysqlop.TableIndexColumn, bool) error {
+	return e.hit()
+}
+
+func (e *tripwireExecutor) DropIndex(mysqlop.InstanceConfig, string, string, string) error {
+	return e.hit()
+}
+
+func (e *tripwireExecutor) Explain(mysqlop.InstanceConfig, string, string, int) (mysqlop.ExplainResult, error) {
+	return mysqlop.ExplainResult{}, e.hit()
+}
+
 // requireCode 断言错误码与消息关键词（错误码必须精确匹配，禁止「泛化失败」）。
 func requireCode(t *testing.T, perr *pluginapi.Error, code string, wants ...string) {
 	t.Helper()

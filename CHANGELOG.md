@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.7.1 (2026-12-01)
+
+**真机执行面审计修复**，`0.7.0 → 0.7.1`（fix = patch）。0.7.0 的 12 步 E2E 只走正常路径，本次以 `docker mysql:8`（8.4.13）与 `docker mariadb:11`（11.8.10）双服务端实测全链路，发现并修复 8 处真机缺陷；**0.7.0 的 dist 已作废**（同 id@version 只保留一个 sha，见下方 dist 记录）。
+
+- fix(describeTable P0): `information_schema.COLUMNS.COLUMN_DEFAULT` 是表达式原文而非带引号字符串——`INT DEFAULT 0` 输出裸 `0`（JSON number）、`DECIMAL DEFAULT 1.50` 输出 `1.50`、`VARCHAR DEFAULT '1234'` 也输出 `1234`。旧实现直接解到 `string`，于是**任何带数字默认值的表**都让 `describeTable` 整体 `E_INTERNAL: cannot unmarshal number into ... COLUMN_DEFAULT of type string`。新增 `nullableText` 同时接受 null/string/number/bool 并保留原始字面量（`1.50` 不退化成 `1.5`、大整数不掉精度）
+- fix(describeTable P2): `DEFAULT NULL`（无默认值）与 `DEFAULT ''`（空串默认值）在旧输出里都是 `default_value:""`，无法区分 → 新增 `default_is_null` 显式布尔字段
+- fix(tableRows P0): `mysql --batch` 对**零行结果不输出表头**（真机复现：`SELECT id,note FROM n WHERE id=999` 的 stdout 完全为空），旧实现把 `columns` 交成空数组 → 现在从 `information_schema` 已读出的列清单回填，零行也返回完整列清单
+- fix(tableRows P1): 列清单查询旧用 `maxQueryLimit=1000`，超过 1000 列的表被**静默截断**（真机 1010 列表：describeTable 只回 1000 列、tableRows 直接 `columns=[]` 却报成功）→ 上限改为 `MaxTableColumns=1024` 且读满即报错，绝不交半张表
+- fix(tableRows P1): `where` 里 `kind=null` 被拼成 `col = NULL`，SQL 三值逻辑下恒不成立——真机 `SELECT COUNT(*) FROM n WHERE note = NULL` = **0**，查空值记录静默返回空集 → `=` / `!=` 分别翻译成 `IS NULL` / `IS NOT NULL`；其余比较操作符配 null 显式 `E_INVALID`
+- fix(describeTable P2): 复合外键 `FOREIGN KEY (\`a\`, \`b\`)` 只 Trim 首尾反引号，输出 `a`, `b` 残留反引号 → 按逗号切分逐列剥离，输出 `a,b`
+- fix(indexes/describeTable P0，MariaDB): 本插件自称「MySQL/MariaDB 管理插件」，但索引查询写死 MySQL 8 才有的 `information_schema.STATISTICS.IS_VISIBLE`，MariaDB 11.8 **没有该列** → 两个方法全部 `ERROR 1054 Unknown column 'IS_VISIBLE'`。新增方言识别（`VERSION()` 是否含 MariaDB，按端点缓存），MariaDB 用常量 `'YES' AS IS_VISIBLE` 占位保持结果结构；同时归一 `COLUMN_DEFAULT` 方言差异（MariaDB 字符串默认值回 `'4'` / `''` / `'it''s'`，MySQL 回裸文本）
+- fix(导出验证): 审计 E2E 覆盖导出链路，确认 `export` 结果字段是 `size_bytes`（测试解析口径修正，实现无变更）
+- test(真机双服务端): 新增 `tests/e2e/tableops_audit_e2e_test.go` 的 `TestTableOpsRealAuditE2E`，10 个审计点逐条断言真实返回值（数字默认值/标度保真、`default_is_null`、复合外键、`IS NULL` 命中行数、零行列清单、索引建在正确库且另一库看不到、affected 真值/`no-match` 0 行、explain 真命中刚建的索引、`DATETIME(6)` 微秒保真、导出文件非空且含目标表）。**MySQL 8.4.13 与 MariaDB 11.8.10 两端均 exit 0**，原 `TestTableOpsE2E` 12 步断言未改动
+- test(常驻回归): `internal/mysqlop/tableops_test.go` 新增 `TestColumnDefaultAcceptsNumericLiteral` / `TestWhereNullUsesIsNullPredicate` / `TestCompositeForeignKeyColumnsHaveNoBackticks`；新增 `internal/mysqlop/flavor_test.go` 覆盖方言选列、默认值引号归一、版本判定。**未放宽任何既有断言**
+- chore: 版本 `0.7.0 → 0.7.1`（真机 bug 修复 = patch），`info.json` / `manifest.json` 同步；`make dist` 连跑两次 sha256 一致，旧 0.7.0 包作废
+
+## 0.7.0 (2026-12-01)
+
+**新增表 / 行 / 索引 / EXPLAIN 方法面（10 个方法）**，`0.6.2 → 0.7.0`（feat = minor）。
+
+- feat(只读 `system:read`): `db-mysql.tables` / `tableRows` / `describeTable` / `indexes` / `explain` 五个只读方法。`tableRows` 先读 `information_schema.COLUMNS` 取显式列清单（**禁 `SELECT *`**），`count` 由独立 `COUNT(*)` 得出、不受分页影响；`describeTable` 把 `information_schema` + `SHOW CREATE TABLE` 解析成显式结构（列 / 索引 / 主键 / 外键 / `create_sql`），对外 schema 不使用 `any`/`object`
+- feat(写入 `system:admin`): `db-mysql.insertRow` / `updateRow` / `deleteRow` / `createIndex` / `dropIndex`。行写入用 `values:[{kind,value}]` 显式类型值（`null/string/number/bool`），`kind=null` 落 SQL `NULL` 字面量、不产生绑定项；`kind=number` 只接受十进制字面量（`1 OR 1=1` → `E_INVALID`）
+- feat(两级确认): 行写要 `confirm=true` + `primary_key[]` 精确定位（≤8 列，**拒绝 `LIKE`/`null`**，杜绝「按模糊条件批量删」）；索引 DDL 与 `db-mysql.exec` 的 `writeguard` 对齐，`confirm=true` 之外还要 `confirm_text` 手打 `CREATE INDEX` / `DROP INDEX`
+- feat(分页上限): `tableRows` 的 `page_size` 缺省 50、**上限 200**，`0` 取缺省、越界一律 `E_INVALID`；`page` 同理 `≥1`
+- sec(标识符白名单): 库名 / 表名 / 列名 / 索引名只允许 `[a-zA-Z0-9_]`（长度按需 ≤64、索引列 ≤16），通过后再反引号包裹；引号、反引号、分号、空白一律 `E_INVALID`
+- sec(全参数化): DML 模板只含 `?` 占位符，绑定值在单点 `renderBoundStatement` 按服务端 `sql_mode` 转义后经 **stdin** 下发；用户值不进 argv、不进模板
+- sec(系统库禁写): `mysql` / `information_schema` / `performance_schema` / `sys` 的写操作在任何 confirm 下都是 `E_UNAUTHORIZED`；**只读不受限**（巡检与只读审计仍可用），该边界由 `TestSystemDatabaseReadAllowed` 双向守住
+- fix(收口审计，吸收 task-193 遗留未提交实现后就地修复 4 处缺陷):
+  - `tables` 复用 `validateTableRef(database, table)` 导致被**强制要求 `table` 参数**（正常调用直接 `E_INVALID: 表名不得为空`）→ 改为只校验库名
+  - `insertRow`/`updateRow` 把 `[]TableRowValue` 先压成 `[]string` 再在执行面还原成全部 `string`，**丢掉 `kind=null`** → 列数与值数错位、NULL 语义丢失（`E_INVALID: columns 与 values 数量不一致`）→ `Executor.InsertRow/UpdateRow` 改为直接接收 `[]TableRowValue`
+  - `Explain` 对任何语句**无条件拼 `EXPLAIN ` 前缀**，`explain("SHOW TABLES")` → `EXPLAIN SHOW TABLES`、`explain("EXPLAIN SELECT ...")` → `EXPLAIN EXPLAIN ...`，两条都是语法错 → 新增 `explainStatement`：只有 `SELECT` 加前缀，`SHOW`/`EXPLAIN`/`DESCRIBE` 原样透传
+  - 索引 DDL 只校验 `confirm=true`，与 `db-mysql.exec` 的两级确认口径不一致 → 补 `confirm_text`
+  - **`tableRows` 的 `LIMIT/OFFSET` 被当字符串绑定**：`LIMIT ? OFFSET ?` 经 `renderBoundStatement` 落成 `LIMIT '1' OFFSET '0'` → MySQL `ERROR 1064`，分页查询**全量失败** → `LIMIT/OFFSET` 改以整数字面量写入模板（值来自调用层已做范围的 `int`，不存在注入面；WHERE 数据值仍全走 `?` 绑定）
+  - **`describeTable` 的 `create_sql` 被截断**：`SHOW CREATE TABLE` 用 `--raw` 执行，多行值的换行原样输出 → 被 TSV 按行拆开，`create_sql` 只剩首行（`CREATE TABLE \`demo\` (`）→ 改用默认转义模式（`raw=false`），换行落成 `\n` 由 `parseTSV` 还原，`create_sql` 恢复完整 DDL
+  - **E2E 用例本身跑不通**（前一位 owner 从未真跑）：`db-mysql.exec` 缺 `instance` 参数、清理用 `dropDatabase` 却传 `database` 而非 `name`、`dropDatabase` 缺 `confirm=true` → 全部修正，真实 E2E 12 步现在端到端通过
+- test(全方法面): `tests/fault` 的方法表由 13 个扩到 **23 个**（新增 10 个方法），四类故障注入 × 23 方法 = **92 个子测试**；`tests/boundary` 新增 `TestBoundaryTableOpsReject`（24 个子用例：非法库/表/列/索引名、`where.op` 注入、number 表达式值、`page_size=201` / `page=-1`、四个系统库禁写、缺 `confirm`/`confirm_text`、缺 `primary_key` / `LIKE` / `null` 主键、EXPLAIN 写语句与多语句）与 `TestSystemDatabaseReadAllowed`（5 个只读方法对系统库必须放行）；`TestPermissionCapabilityGate` 由 8 个扩到 **13 个**（补 5 个新写方法）
+- test(回归固化): `internal/mysqlop/tableops_test.go` 新增 `TestTablesListNeedsNoTable` / `TestInsertRowNullValueIsPreserved` / `TestExplainStatementPrefixOnlyForSelect` / `TestIndexDDLRequiresTwoLevelConfirm` / `TestTableRowsLimitOffsetAsIntegerLiteral` 五条常驻用例，把上面 6 处实现缺陷逐一钉死（**未放宽任何既有断言**）
+- test(真实 E2E): `docker mysql:8`（MySQL 8.4.13）上 `KORE_DBM_E2E=1 go test -run TestTableOpsE2E ./tests/e2e/` **exit 0**，12 步闭环：建库 → `exec(CREATE TABLE)` → `tables` → `insertRow`（含 `NULL`）→ `tableRows`（`count=2` / `page_size=1` / `truncated=true` / 排序正确）→ `updateRow` → `createIndex` → `indexes` → `describeTable`（3 列 / 主键 / 完整 `create_sql`）→ `explain`（命中 PRIMARY）→ `dropIndex` → `deleteRow`
+- docs: README 补「表 / 行 / 索引 / EXPLAIN（0.7.0）」一节——只读/写入两张方法表 + 标识符白名单、全参数化、禁 `SELECT *`、系统库禁写、分页上限、`primary_key` 定位、EXPLAIN 前缀七条行为约定
+- chore: 版本 `0.6.2 → 0.7.0`（新增能力 = feat = minor），`info.json` / `manifest.json` 同步；`make dist` 连跑两次 sha256 相同（位级可复现）
+
 ## 0.6.2 (2026-12-01)
 
 - fix(错误契约): `Client.execError` 对 `*exec.ExitError` 且 `WaitStatus.Signaled()` 的失败给出**信号号**——旧实现只带 stderr（被杀进程 stderr 为空）→ 落成「mysql 客户端失败: mysql 客户端无错误输出」，运维看不出「被信号杀死」；现为 `E_UPSTREAM` +「进程被信号 N 终止（signal: xxx）」，N 取自真实 `WaitStatus`（不写死 9）。信号分支优先于 stderr 匹配：进程先写 ENOSPC 再被杀，归因仍落在真正终结它的事件上

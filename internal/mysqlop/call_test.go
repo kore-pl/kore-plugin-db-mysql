@@ -39,6 +39,21 @@ type fakeExecutor struct {
 	lastPrivileges []string
 	lastTables     []string
 	lastFilePath   string
+
+	// 表操作执行面记录。
+	tableOpsCalls   int
+	lastTableOpDB   string
+	lastTable       string
+	lastSQLTemplate string
+	lastValues      []string
+	lastColumns     []string
+	lastOffset      int
+	lastPageSize    int
+	lastIndexName   string
+	lastRowValues   []TableRowValue
+	lastTableSchema TableSchema
+	lastIndexes     []TableIndexSchema
+	lastExplain     ExplainResult
 }
 
 func (f *fakeExecutor) Instances(instances []InstanceConfig) ([]InstanceStatus, error) {
@@ -113,6 +128,75 @@ func (f *fakeExecutor) Import(instance InstanceConfig, database, filePath string
 	return f.err
 }
 
+func (f *fakeExecutor) Tables(instance InstanceConfig, database string) ([]string, error) {
+	f.tableOpsCalls++
+	f.lastTableOpDB = database
+	return []string{"users", "orders"}, f.err
+}
+
+func (f *fakeExecutor) TableRows(instance InstanceConfig, database, table, whereSQL, orderSQL string, whereValues []string, offset, pageSize int) (TableRowsResult, error) {
+	f.tableOpsCalls++
+	f.lastTableOpDB, f.lastTable = database, table
+	f.lastSQLTemplate = whereSQL + orderSQL
+	f.lastValues = whereValues
+	f.lastOffset, f.lastPageSize = offset, pageSize
+	return TableRowsResult{Columns: []string{"id"}, Rows: []json.RawMessage{json.RawMessage(`{"id":1}`)}}, f.err
+}
+
+func (f *fakeExecutor) TableCount(instance InstanceConfig, database, table, whereSQL string, whereValues []string) (int64, error) {
+	f.tableOpsCalls++
+	return 1, f.err
+}
+
+func (f *fakeExecutor) InsertRow(instance InstanceConfig, database, table string, columns []string, values []TableRowValue) (int64, error) {
+	f.tableOpsCalls++
+	f.lastTableOpDB, f.lastTable, f.lastColumns = database, table, columns
+	f.lastRowValues = values
+	return 1, f.err
+}
+
+func (f *fakeExecutor) UpdateRow(instance InstanceConfig, database, table string, columns []string, values []TableRowValue, whereSQL string, whereValues []string) (int64, error) {
+	f.tableOpsCalls++
+	f.lastTableOpDB, f.lastTable, f.lastColumns = database, table, columns
+	f.lastRowValues, f.lastValues = values, whereValues
+	return 1, f.err
+}
+
+func (f *fakeExecutor) DeleteRow(instance InstanceConfig, database, table, whereSQL string, whereValues []string) (int64, error) {
+	f.tableOpsCalls++
+	f.lastTableOpDB, f.lastTable, f.lastSQLTemplate, f.lastValues = database, table, whereSQL, whereValues
+	return 1, f.err
+}
+
+func (f *fakeExecutor) DescribeTable(instance InstanceConfig, database, table string) (TableSchema, error) {
+	f.tableOpsCalls++
+	f.lastTableOpDB, f.lastTable = database, table
+	return f.lastTableSchema, f.err
+}
+
+func (f *fakeExecutor) Indexes(instance InstanceConfig, database, table string) ([]TableIndexSchema, error) {
+	f.tableOpsCalls++
+	return f.lastIndexes, f.err
+}
+
+func (f *fakeExecutor) CreateIndex(instance InstanceConfig, database, table, name string, columns []TableIndexColumn, unique bool) error {
+	f.tableOpsCalls++
+	f.lastTableOpDB, f.lastTable, f.lastIndexName = database, table, name
+	return f.err
+}
+
+func (f *fakeExecutor) DropIndex(instance InstanceConfig, database, table, name string) error {
+	f.tableOpsCalls++
+	f.lastTableOpDB, f.lastTable, f.lastIndexName = database, table, name
+	return f.err
+}
+
+func (f *fakeExecutor) Explain(instance InstanceConfig, database, sql string, limit int) (ExplainResult, error) {
+	f.tableOpsCalls++
+	f.lastSQLTemplate = sql
+	return f.lastExplain, f.err
+}
+
 // callTestConfig 是带一个实例的测试配置。
 func callTestConfig() Config {
 	return Config{
@@ -129,6 +213,8 @@ func TestBusinessVerb(t *testing.T) {
 	for _, verb := range []string{
 		"instances", "databases", "query", "exec", "status",
 		"createDatabase", "dropDatabase", "createUser", "changePassword", "dropUser", "grant", "export", "import", "slowlog",
+		"tables", "tableRows", "insertRow", "updateRow", "deleteRow",
+		"describeTable", "indexes", "createIndex", "dropIndex", "explain",
 	} {
 		method := "db-mysql." + verb
 		got, ok := businessVerb(method)

@@ -23,6 +23,9 @@ type Client struct {
 	bin     string
 	dumpBin string
 	timeout time.Duration
+	// flavorOnc 按实例端点缓存服务端方言（MySQL / MariaDB），见 flavor.go。
+	// 方言只影响 information_schema 的选列与默认值归一，不改变任何方法签名。
+	flavorOnc flavorCache
 }
 
 // NewClient 用配置构造执行器并补齐缺省值。
@@ -39,7 +42,7 @@ func NewClient(cfg Config) *Client {
 	if timeout <= 0 {
 		timeout = defaultTimeout
 	}
-	return &Client{bin: bin, dumpBin: dumpBin, timeout: timeout}
+	return &Client{bin: bin, dumpBin: dumpBin, timeout: timeout, flavorOnc: flavorCache{byDial: map[string]serverFlavor{}}}
 }
 
 // Instances 并行为每个实例做连通性探测（SELECT 1, VERSION()），单实例失败只写入

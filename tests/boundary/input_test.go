@@ -180,3 +180,243 @@ func TestBoundaryIdentifierBoundaries(t *testing.T) {
 		t.Fatalf("64 字符标识符应触达执行面 1 次，实际=%d", exec.calls)
 	}
 }
+
+// TestBoundaryTableOpsReject 表/行/索引方法面的校验边界：非法标识符、超分页上限、
+// 系统库禁写、缺 confirm/confirm_text 都必须在**触达执行面之前**返回精确错误码。
+//
+// 这一层是 0.7.0 新增方法的安全边界（标识符白名单 + 分页上限 + 系统库禁写），
+// 与既有 TestBoundaryMalformedInput 同纪律：错误码精确、关键提示可见、exec.calls==0。
+func TestBoundaryTableOpsReject(t *testing.T) {
+	cfg := boundaryConfig("/bin/false", "/bin/false", t.TempDir())
+
+	cases := []struct {
+		name   string
+		method string
+		params string
+		code   string
+		wants  []string
+	}{
+		// 非法标识符：库名 / 表名 / 列名 / 索引名都必须过白名单。
+		{
+			name:   "tables_illegal_database",
+			method: "db-mysql.tables",
+			params: `{"instance":"primary","database":"app; DROP TABLE users"}`,
+			code:   pluginapi.E_INVALID,
+			wants:  []string{"数据库名"},
+		},
+		{
+			name:   "tableRows_table_backtick",
+			method: "db-mysql.tableRows",
+			params: "{\"instance\":\"primary\",\"database\":\"app\",\"table\":\"users`; DROP TABLE x --\"}",
+			code:   pluginapi.E_INVALID,
+			wants:  []string{"表名"},
+		},
+		{
+			name:   "tableRows_overlong_table",
+			method: "db-mysql.tableRows",
+			params: fmt.Sprintf(`{"instance":"primary","database":"app","table":%q}`, strings.Repeat("a", 65)),
+			code:   pluginapi.E_INVALID,
+			wants:  []string{"表名"},
+		},
+		{
+			name:   "tableRows_illegal_column_in_where",
+			method: "db-mysql.tableRows",
+			params: `{"instance":"primary","database":"app","table":"users","where":[{"column":"id` + "`" + `","op":"=","value":{"kind":"number","value":"1"}}]}`,
+			code:   pluginapi.E_INVALID,
+			wants:  []string{"列名"},
+		},
+		{
+			name:   "tableRows_illegal_where_op",
+			method: "db-mysql.tableRows",
+			params: `{"instance":"primary","database":"app","table":"users","where":[{"column":"id","op":"OR 1=1","value":{"kind":"number","value":"1"}}]}`,
+			code:   pluginapi.E_INVALID,
+			wants:  []string{"where.op"},
+		},
+		{
+			name:   "tableRows_number_expression_value",
+			method: "db-mysql.tableRows",
+			params: `{"instance":"primary","database":"app","table":"users","where":[{"column":"id","op":"=","value":{"kind":"number","value":"1 OR 1=1"}}]}`,
+			code:   pluginapi.E_INVALID,
+			wants:  []string{"number 值非法"},
+		},
+		// 分页上限：0 取默认、1 与 200 是合法边界、201 必须拒绝。
+		{
+			name:   "tableRows_page_size_over_max",
+			method: "db-mysql.tableRows",
+			params: `{"instance":"primary","database":"app","table":"users","page_size":201}`,
+			code:   pluginapi.E_INVALID,
+			wants:  []string{"page_size", "200"},
+		},
+		{
+			name:   "tableRows_page_size_zero_explicit",
+			method: "db-mysql.tableRows",
+			params: `{"instance":"primary","database":"app","table":"users","page_size":0,"page":1}`,
+			code:   "", // 0 表示取默认值，不报错
+		},
+		{
+			name:   "tableRows_negative_page",
+			method: "db-mysql.tableRows",
+			params: `{"instance":"primary","database":"app","table":"users","page":-1}`,
+			code:   pluginapi.E_INVALID,
+			wants:  []string{"page"},
+		},
+		// 系统库禁写：读允许（见 TestSystemDatabaseReadAllowed），写一律 E_UNAUTHORIZED。
+		{
+			name:   "insertRow_system_database",
+			method: "db-mysql.insertRow",
+			params: `{"instance":"primary","database":"mysql","table":"user","columns":["id"],"values":[{"kind":"number","value":"1"}],"confirm":true}`,
+			code:   pluginapi.E_UNAUTHORIZED,
+			wants:  []string{"系统库"},
+		},
+		{
+			name:   "updateRow_system_database",
+			method: "db-mysql.updateRow",
+			params: `{"instance":"primary","database":"information_schema","table":"TABLES","columns":["x"],"values":[{"kind":"string","value":"y"}],"primary_key":[{"column":"id","op":"=","value":{"kind":"number","value":"1"}}],"confirm":true}`,
+			code:   pluginapi.E_UNAUTHORIZED,
+			wants:  []string{"系统库"},
+		},
+		{
+			name:   "deleteRow_system_database",
+			method: "db-mysql.deleteRow",
+			params: `{"instance":"primary","database":"performance_schema","table":"t","primary_key":[{"column":"id","op":"=","value":{"kind":"number","value":"1"}}],"confirm":true}`,
+			code:   pluginapi.E_UNAUTHORIZED,
+			wants:  []string{"系统库"},
+		},
+		{
+			name:   "createIndex_system_database",
+			method: "db-mysql.createIndex",
+			params: `{"instance":"primary","database":"sys","table":"t","name":"idx_t","columns":[{"column":"id"}],"confirm":true,"confirm_text":"CREATE INDEX"}`,
+			code:   pluginapi.E_UNAUTHORIZED,
+			wants:  []string{"系统库"},
+		},
+		{
+			name:   "dropIndex_system_database",
+			method: "db-mysql.dropIndex",
+			params: `{"instance":"primary","database":"mysql","table":"user","name":"idx_u","confirm":true,"confirm_text":"DROP INDEX"}`,
+			code:   pluginapi.E_UNAUTHORIZED,
+			wants:  []string{"系统库"},
+		},
+		// 写操作确认语义：行写要 confirm=true，索引 DDL 还要 confirm_text。
+		{
+			name:   "insertRow_missing_confirm",
+			method: "db-mysql.insertRow",
+			params: `{"instance":"primary","database":"app","table":"users","columns":["id"],"values":[{"kind":"number","value":"1"}]}`,
+			code:   pluginapi.E_INVALID,
+			wants:  []string{"confirm"},
+		},
+		{
+			name:   "dropIndex_missing_confirm_text",
+			method: "db-mysql.dropIndex",
+			params: `{"instance":"primary","database":"app","table":"users","name":"idx","confirm":true}`,
+			code:   pluginapi.E_INVALID,
+			wants:  []string{"confirm_text", "DROP INDEX"},
+		},
+		{
+			name:   "createIndex_wrong_confirm_text",
+			method: "db-mysql.createIndex",
+			params: `{"instance":"primary","database":"app","table":"users","name":"idx","columns":[{"column":"id"}],"confirm":true,"confirm_text":"DROP TABLE"}`,
+			code:   pluginapi.E_INVALID,
+			wants:  []string{"confirm_text"},
+		},
+		// 行定位必须显式主键，且不接受 LIKE / null。
+		{
+			name:   "deleteRow_missing_primary_key",
+			method: "db-mysql.deleteRow",
+			params: `{"instance":"primary","database":"app","table":"users","confirm":true}`,
+			code:   pluginapi.E_INVALID,
+			wants:  []string{"primary_key"},
+		},
+		{
+			name:   "deleteRow_primary_key_like",
+			method: "db-mysql.deleteRow",
+			params: `{"instance":"primary","database":"app","table":"users","confirm":true,"primary_key":[{"column":"name","op":"LIKE","value":{"kind":"string","value":"%a%"}}]}`,
+			code:   pluginapi.E_INVALID,
+			wants:  []string{"LIKE"},
+		},
+		{
+			name:   "deleteRow_primary_key_null",
+			method: "db-mysql.deleteRow",
+			params: `{"instance":"primary","database":"app","table":"users","confirm":true,"primary_key":[{"column":"id","op":"=","value":{"kind":"null"}}]}`,
+			code:   pluginapi.E_INVALID,
+			wants:  []string{"null"},
+		},
+		// EXPLAIN 只读白名单：写语句 / 多语句 / 二次前缀都要在参数层被拦。
+		{
+			name:   "explain_write_statement",
+			method: "db-mysql.explain",
+			params: `{"instance":"primary","sql":"DELETE FROM users"}`,
+			code:   pluginapi.E_INVALID,
+			wants:  []string{"只读"},
+		},
+		{
+			name:   "explain_multi_statement",
+			method: "db-mysql.explain",
+			params: `{"instance":"primary","sql":"SELECT 1; DROP TABLE users"}`,
+			code:   pluginapi.E_INVALID,
+			wants:  []string{"单条"},
+		},
+		{
+			name:   "explain_illegal_database",
+			method: "db-mysql.explain",
+			params: "{\"instance\":\"primary\",\"database\":\"app`.users\",\"sql\":\"SELECT 1\"}",
+			code:   pluginapi.E_INVALID,
+			wants:  []string{"数据库名"},
+		},
+		// 索引列数上限 16。
+		{
+			name:   "createIndex_too_many_columns",
+			method: "db-mysql.createIndex",
+			params: `{"instance":"primary","database":"app","table":"users","name":"idx_many","columns":[` +
+				strings.Repeat(`{"column":"c"},`, 16) + `{"column":"c"}],"confirm":true,"confirm_text":"CREATE INDEX"}`,
+			code:  pluginapi.E_INVALID,
+			wants: []string{"columns"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			exec := &tripwireExecutor{}
+			result, perr := mysqlop.Call(tc.method, json.RawMessage(tc.params), cfg, exec)
+			if tc.code == "" {
+				// 合法边界：应触达执行面一次（tripwire 返回错误证明校验已通过）。
+				if exec.calls != 1 {
+					t.Fatalf("合法边界应触达执行面 1 次，实际 %d（错误=%v）", exec.calls, perr)
+				}
+				return
+			}
+			requireCode(t, perr, tc.code, tc.wants...)
+			if result != nil {
+				t.Fatalf("出错时不应带结果: %s", result)
+			}
+			if exec.calls != 0 {
+				t.Fatalf("校验失败仍在执行面调用了 %d 次，期望 0 次", exec.calls)
+			}
+		})
+	}
+}
+
+// TestSystemDatabaseReadAllowed 系统库禁写不禁读：tables/tableRows/describeTable/
+// indexes/explain 对系统库必须放行（否则巡检与只读审计无法进行）。
+func TestSystemDatabaseReadAllowed(t *testing.T) {
+	cfg := boundaryConfig("/bin/false", "/bin/false", t.TempDir())
+	reads := []struct {
+		name   string
+		method string
+		params string
+	}{
+		{"tables", "db-mysql.tables", `{"instance":"primary","database":"mysql"}`},
+		{"tableRows", "db-mysql.tableRows", `{"instance":"primary","database":"information_schema","table":"TABLES"}`},
+		{"describeTable", "db-mysql.describeTable", `{"instance":"primary","database":"performance_schema","table":"threads"}`},
+		{"indexes", "db-mysql.indexes", `{"instance":"primary","database":"sys","table":"x"}`},
+		{"explain", "db-mysql.explain", `{"instance":"primary","database":"mysql","sql":"SELECT * FROM user"}`},
+	}
+	for _, tc := range reads {
+		t.Run(tc.name, func(t *testing.T) {
+			exec := &tripwireExecutor{}
+			_, _ = mysqlop.Call(tc.method, json.RawMessage(tc.params), cfg, exec)
+			if exec.calls != 1 {
+				t.Fatalf("系统库只读方法应触达执行面 1 次（禁写不禁读），实际 %d", exec.calls)
+			}
+		})
+	}
+}

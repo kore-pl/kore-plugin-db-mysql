@@ -1,6 +1,6 @@
 {
   "id": "db-mysql",
-  "version": "0.6.2",
+  "version": "0.7.1",
   "protocol": "kore.plugin.v1",
   "requires_kore": ">=0.1.0 <0.2.0",
   "capabilities": [
@@ -22,6 +22,16 @@
     "db-mysql.grant": "system:admin",
     "db-mysql.export": "system:admin",
     "db-mysql.import": "system:admin",
-    "db-mysql.slowlog": "system:read"
+    "db-mysql.slowlog": "system:read",
+    "db-mysql.tables": "system:read",
+    "db-mysql.tableRows": "system:read",
+    "db-mysql.describeTable": "system:read",
+    "db-mysql.indexes": "system:read",
+    "db-mysql.explain": "system:read",
+    "db-mysql.insertRow": "system:admin",
+    "db-mysql.updateRow": "system:admin",
+    "db-mysql.deleteRow": "system:admin",
+    "db-mysql.createIndex": "system:admin",
+    "db-mysql.dropIndex": "system:admin"
   }
 }
