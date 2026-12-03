@@ -2,20 +2,22 @@
 
 语言：[简体中文](docs/DETAIL.md) · [English](docs/DETAIL.en.md) · [Español](docs/DETAIL.es.md) · [Français](docs/DETAIL.fr.md) · [Deutsch](docs/DETAIL.de.md) · [Русский](docs/DETAIL.ru.md) · [Português](docs/DETAIL.pt.md)
 
-MySQL/MariaDB 管理插件：真实探测实例、列库、执行只读查询、读取关键状态；L2 起提供日常管理——建库/删库、建用户/删用户、授权、导入导出。**不引入任何 MySQL driver、不内置 mysql/mysqldump 客户端二进制**（G-17）：通过 `os/exec` 调用宿主机上的 `mysql` / `mysqldump`，插件只依赖 `kore/pkg/pluginapi`。
+MySQL/MariaDB **软件与实例**管理插件：识别实例与版本、读取关键状态、启停/自启、读日志，并提供逻辑库/用户/授权与导入导出。数据浏览（SQL 查询、表/行/索引/EXPLAIN）保留为**次级数据工作台**，不参与软件生命周期对标。**不引入任何 MySQL driver、不内置 mysql/mysqldump 客户端二进制**（G-17）：通过 `os/exec` 调用宿主机上的 `mysql` / `mysqldump`，插件只依赖 `kore/pkg/pluginapi`。
 
 ## 定位与边界
 
-- **管理用户已有 MySQL/MariaDB**：实例由使用者自行部署与维护；插件不代管备份策略、不做集群/复制编排。
-- **写操作是 L2 能力，不是默认放开**：建库/删库/建用户/删用户/授权/导入导出要求 `info.json` 声明 `system:admin`，插件运行期再次校验（声明缺失即 `E_UNAUTHORIZED`）；删库/删用户还必须显式 `confirm=true`。内核当前对 `invoke` 的方法级 capability 门控仍在内核侧演进（见内核 `authorizeTargetAction` 注释），前端应把写方法作为管理员操作暴露。
+- **核心对象是 MySQL/MariaDB 软件与实例**：实例生命周期（start/stop/restart/reload/enable/disable）经内核 root-action 通道执行 `systemctl`，低权插件不自行提权；unit 由实例 `service` 字段或 `KORE_MYSQL_SERVICE` 指定，未指定时按 `mysql`/`mariadb`/`mysqld` 探测。
+- **生命周期必须回读**：启停后回读 `systemctl is-active` / `is-enabled`，期望状态不符即 `E_UPSTREAM`，不把「命令退出 0」当作已生效。
+- **数据工作台是次级能力**：`query` / `tables` / 行编辑 / `explain` 保留可用，但不作为运维管理主线，也不因为「有数据面」就判定插件达标。
+- **写操作是 L2 能力，不是默认放开**：建库/删库/建用户/删用户/授权/导入导出/启停要求 `info.json` 声明 `system:admin`，插件运行期再次校验（声明缺失即 `E_UNAUTHORIZED`）；删库/删用户还必须显式 `confirm=true`。
 - **客户端由宿主机提供**：默认从 `PATH` 找 `mysql`（MariaDB 客户端同样可用）与 `mysqldump`，可用 `KORE_MYSQL_BIN` / `KORE_MYSQLDUMP_BIN` 指定绝对路径；找不到时返回 `E_UNSUPPORTED`，不静默降级。
 - **零 driver / 零捆绑**：不 import `go-sql-driver/mysql` 或任何数据库驱动，不打包 `mysql`/`mysqldump`/`mariadb`。
-- **读写边界**：`db-mysql.query` 仍然只读；写操作只存在于 L2 的显式管理方法，且先过能力门控与参数/路径校验再触达数据库。
+- **不做**：集群/复制编排、代码级性能剖析、构建工具；软件安装与版本升级需包管理受控面（当前未实现，按缺口记录）。
 
 ## 协议面
 
 - `kore.plugin.v1`，`lifecycle=lazy`，`depth_level=production`
-- 能力声明：`system:admin`；与 `db-postgres` 互斥
+- 能力声明：`system:admin`、`system:read`；与 `db-postgres` 互斥
 - 握手与响应帧走 stdout，日志一律写 stderr
 
 ## 配置契约（`db-mysql.config.get` / `db-mysql.config.set`）
@@ -32,6 +34,8 @@ MySQL/MariaDB 管理插件：真实探测实例、列库、执行只读查询、
 | `databases_include_system` | bool | `false` | 库列表默认是否包含系统库 |
 
 环境变量兜底（仅当配置文件不存在时生效）：`KORE_MYSQL_HOST`、`KORE_MYSQL_PORT`、`KORE_MYSQL_USER`、`KORE_MYSQL_PASSWORD_ENV`、`KORE_MYSQL_DATABASES_INCLUDE_SYSTEM`。
+
+生命周期相关环境变量：`KORE_MYSQL_SERVICE`（单元名）、`KORE_MYSQL_SYSTEMCTL`（systemctl 路径）、`KORE_MYSQL_UNITS`（逗号分隔候选，默认 `mysql,mariadb,mysqld`）。
 
 ## 实例配置
 
@@ -53,6 +57,7 @@ MySQL/MariaDB 管理插件：真实探测实例、列库、执行只读查询、
 - `name`：小写字母/数字开头，仅含小写字母、数字、`.`、`-`，≤64 字符；不得重复
 - `host` / `user`：拒绝空白、控制字符与 `-` 开头（防止被 mysql 客户端当成 argv 选项）
 - `password_env`：密码环境变量名；旧多实例路径仍不保存密码值，未声明时不带密码
+- `service`：可选，实例对应的 systemd 单元名（如 `mysql` / `mariadb`）；空值按 `KORE_MYSQL_UNITS` 候选探测
 - 未知字段（例如在 `KORE_MYSQL_INSTANCES` 里误写 `"password": "..."`）直接报错，避免明文密码被静默忽略；默认实例的密码走 `config.json` 的 `password` 字段
 - `databases_include_system` 只来自配置契约 / `KORE_MYSQL_DATABASES_INCLUDE_SYSTEM`；`db-mysql.databases` 请求里的 `include_system` 仍可逐次覆盖
 - 配置非法不会让插件启动失败：MySQL 方法统一返回 `E_INVALID`，`kore.ping` 仍可用
@@ -62,6 +67,19 @@ MySQL/MariaDB 管理插件：真实探测实例、列库、执行只读查询、
 方法名遵循 `kore.plugin.v1` 的 `<plugin-id>.<action>` 约定（PLUGIN-PROTOCOL §7.2）：域必须等于本插件 id `db-mysql`，**只接受完整限定名**，不接受裸动词或旧 `mysql.` 前缀。HTTP 调用为 `POST /api/v1/invoke/db-mysql/db-mysql.instances`。
 
 新增写方法的 `instance` 都是可选：缺省用 `default` 实例；只有一个实例时直接用它；多实例且无 `default` 时必须显式指定。
+
+### 生命周期（0.8.0）
+
+| 方法 | 入参 | 结果 |
+| --- | --- | --- |
+| `db-mysql.server.start` / `stop` / `restart` / `reload` | `instance`（可选）、`action`（必填） | `{instance,action,unit,executed,exit_code,stdout,read_back,verified,error?}` |
+| `db-mysql.server.enable` / `disable` | `instance`（可选）、`action`（必填） | 同上（回读 `is-enabled`） |
+| `db-mysql.server.logs` | `instance`（可选）、`lines`（可选，默认 200，上限 1000） | `{instance,unit,lines,content}` |
+
+- 启停经内核 root-action 通道执行固定 `systemctl <verb> <unit>`；插件进程保持低权，不 sudo、不写 unit 文件。
+- 受保护单元（`ssh*`、`kore*`、`systemd-*` 等）在插件侧与内核形状层双重拒绝。
+- 通道不可用（缺 `KORE_KERNEL_SOCK` / `KORE_PLUGIN_TOKEN` / `KORE_PLUGIN_ID`）返回 `E_NEED_ROOT`，并给出可手工执行的命令。
+- `server.logs` 走 `journalctl -u <unit>`；非 root 且不在 `systemd-journal` 组时可能被拒绝，错误原样返回。
 
 ### 只读（L1.5）
 

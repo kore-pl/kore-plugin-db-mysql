@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.0 (2026-12-04)
+
+**生命周期面补齐（对标校正）**，`0.7.1 → 0.8.0`（feat = minor）。
+
+- feat(实例生命周期): 新增 `server.start` / `stop` / `restart` / `reload` / `enable` / `disable`。低权插件经内核 root-action 通道执行 `systemctl <verb> <unit>`，unit 由实例的 `service` 字段或 `KORE_MYSQL_SERVICE` 指定，未指定时按 `mysql`/`mariadb`/`mysqld` 候选探测；受保护单元（`ssh*`/`kore*`/`systemd-*` 等）在插件侧与内核形状层双重拒绝
+- feat(回读校验): 每个启停动作后回读 `systemctl is-active` / `is-enabled`，期望状态不符即 `E_UPSTREAM`，不把「命令退出 0」当作已生效
+- feat(日志排查): 新增 `server.logs`（`journalctl -u <unit> -n <lines>`，只读 `system:read`，条数上限 1000）
+- chore(定位校正): 数据内容方法（`query`/`tables`/行编辑/`explain` 等）**保留**但明确为次级数据工作台，不参与软件生命周期对标；插件核心对象改为 MySQL/MariaDB 软件与实例
+- chore: 版本 `0.7.1 → 0.8.0`，`info.json` / `manifest.json` 同步；`requires_kore` 提升到 `>=0.1.15 <0.2.0`（systemctl Tail 形状），新增 6 条 `systemctl-*` root_actions
+
 ## 0.7.1 (2026-12-01)
 
 **真机执行面审计修复**，`0.7.0 → 0.7.1`（fix = patch）。0.7.0 的 12 步 E2E 只走正常路径，本次以 `docker mysql:8`（8.4.13）与 `docker mariadb:11`（11.8.10）双服务端实测全链路，发现并修复 8 处真机缺陷；**0.7.0 的 dist 已作废**（同 id@version 只保留一个 sha，见下方 dist 记录）。

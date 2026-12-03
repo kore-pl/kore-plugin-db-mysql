@@ -1,0 +1,132 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/pengtang1024/kore-plugin-db-mysql/internal/mysqlop"
+)
+
+// rootActionTimeout 是插件经内核 root-action 通道执行写动作的上限。
+// 通道侧由动作声明的 timeout_s 兜底（30s），这里只防 HTTP 层永久挂住。
+const rootActionTimeout = 35 * time.Second
+
+// rootActionClient 是插件→内核提权通道的客户端（ADR-0018）。
+//
+// 传输：内核 UDS 上的 HTTP（KORE_KERNEL_SOCK 由 supervisor 注入）；
+// 身份：KORE_PLUGIN_TOKEN bearer，内核只允许插件调用自己声明的 root_actions。
+// 插件自身永不 exec sudo/setuid。
+type rootActionClient struct {
+	pluginID string
+	token    string
+	client   *http.Client
+}
+
+// newRootActionClient 在三个环境变量齐备时构造客户端；缺一返回 nil。
+func newRootActionClient() *rootActionClient {
+	socket := os.Getenv("KORE_KERNEL_SOCK")
+	token := os.Getenv("KORE_PLUGIN_TOKEN")
+	pluginID := os.Getenv("KORE_PLUGIN_ID")
+	if socket == "" || token == "" || pluginID == "" {
+		return nil
+	}
+	dialer := &net.Dialer{}
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return dialer.DialContext(ctx, "unix", socket)
+		},
+	}
+	return &rootActionClient{
+		pluginID: pluginID, token: token,
+		client: &http.Client{Transport: transport, Timeout: rootActionTimeout},
+	}
+}
+
+// rootActionRequest / rootActionResponse / rootActionError 是通道 JSON 契约。
+type rootActionRequest struct {
+	ActionID string   `json:"action_id"`
+	Args     []string `json:"args,omitempty"`
+}
+
+type rootActionResponse struct {
+	Executed bool   `json:"executed"`
+	ExitCode int    `json:"exit_code"`
+	Stdout   string `json:"stdout"`
+	Stderr   string `json:"stderr"`
+	DurMS    int64  `json:"dur_ms"`
+	Unit     string `json:"unit"`
+}
+
+type rootActionError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Hint    string `json:"hint"`
+}
+
+// Call 经内核执行一个声明过的 root 动作。
+//
+// 命令退出非 0 时返回 error（携带 stderr），让调用方按 failed 处理；
+// 通道自身失败且内核给了协议错误码时返回 ChannelError，保留错误码。
+func (c *rootActionClient) Call(actionID string, args []string) ([]byte, int, error) {
+	body, err := json.Marshal(rootActionRequest{ActionID: actionID, Args: args})
+	if err != nil {
+		return nil, -1, fmt.Errorf("序列化 root-action 请求失败：%w", err)
+	}
+	req, err := http.NewRequest(http.MethodPost,
+		"http://kore/api/v1/plugins/"+c.pluginID+"/root-action", bytes.NewReader(body))
+	if err != nil {
+		return nil, -1, fmt.Errorf("构造 root-action 请求失败：%w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil, -1, fmt.Errorf("调用内核 root-action 失败：%w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return nil, -1, fmt.Errorf("读取 root-action 响应失败：%w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		var protocolErr rootActionError
+		if json.Unmarshal(raw, &protocolErr) == nil && protocolErr.Code != "" {
+			message := protocolErr.Message
+			if protocolErr.Hint != "" {
+				message += "（" + protocolErr.Hint + "）"
+			}
+			return nil, -1, &mysqlop.ChannelError{Code: protocolErr.Code, Message: message}
+		}
+		return nil, -1, fmt.Errorf("内核 root-action 返回 HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	var result rootActionResponse
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, -1, fmt.Errorf("解析 root-action 响应失败：%w", err)
+	}
+	stdout := []byte(result.Stdout)
+	if result.ExitCode != 0 {
+		detail := strings.TrimSpace(result.Stderr)
+		if detail == "" {
+			detail = strings.TrimSpace(result.Stdout)
+		}
+		return stdout, result.ExitCode, fmt.Errorf("命令退出码 %d: %s", result.ExitCode, detail)
+	}
+	return stdout, 0, nil
+}
+
+// rootActionFunc 在客户端可用时返回 mysqlop 的调用面；nil 表示通道不可用。
+func rootActionFunc() mysqlop.RootActionFunc {
+	client := newRootActionClient()
+	if client == nil {
+		return nil
+	}
+	return client.Call
+}

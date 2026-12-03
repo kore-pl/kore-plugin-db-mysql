@@ -130,6 +130,22 @@ func loadConfig() (config, error) {
 	if envErr != nil {
 		mysqlCfg.Err = envErr
 	}
+	// 生命周期面：root-action 通道由 supervisor 注入；systemctl 与单元候选可覆盖。
+	mysqlCfg.RootAction = rootActionFunc()
+	systemctlBin := strings.TrimSpace(os.Getenv(mysqlop.EnvSystemctl))
+	if systemctlBin == "" {
+		systemctlBin = "systemctl"
+	}
+	mysqlCfg.SystemctlBin = systemctlBin
+	unitsRaw := strings.TrimSpace(os.Getenv(mysqlop.EnvUnits))
+	if unitsRaw == "" {
+		unitsRaw = "mysql,mariadb,mysqld"
+	}
+	for _, unit := range strings.Split(unitsRaw, ",") {
+		if trimmed := strings.TrimSpace(unit); trimmed != "" {
+			mysqlCfg.UnitCandidates = append(mysqlCfg.UnitCandidates, trimmed)
+		}
+	}
 
 	cfg := config{
 		socket:       os.Getenv("KORE_PLUGIN_SOCK"),
@@ -289,6 +305,7 @@ func validateValues(values fileValues) (fileValues, error) {
 // 旧路径里名为 default 的条目会被默认实例覆盖（config.json > 环境变量）。
 func buildInstances(values fileValues, includeDefault bool, envInstances []mysqlop.InstanceConfig) []mysqlop.InstanceConfig {
 	instances := make([]mysqlop.InstanceConfig, 0, len(envInstances)+1)
+	service := strings.TrimSpace(os.Getenv(mysqlop.EnvService))
 	if includeDefault {
 		instances = append(instances, mysqlop.InstanceConfig{
 			Name:        "default",
@@ -297,11 +314,15 @@ func buildInstances(values fileValues, includeDefault bool, envInstances []mysql
 			User:        values.User,
 			PasswordEnv: values.PasswordEnv,
 			Password:    values.Password,
+			SystemdUnit: service,
 		})
 	}
 	for _, instance := range envInstances {
 		if includeDefault && instance.Name == "default" {
 			continue
+		}
+		if instance.SystemdUnit == "" {
+			instance.SystemdUnit = service
 		}
 		instances = append(instances, instance)
 	}

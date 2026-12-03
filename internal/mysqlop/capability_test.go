@@ -34,6 +34,13 @@ var capabilityTestExpected = map[string]string{
 	"db-mysql.deleteRow":      "system:admin",
 	"db-mysql.createIndex":    "system:admin",
 	"db-mysql.dropIndex":      "system:admin",
+	"db-mysql.server.start":   "system:admin",
+	"db-mysql.server.stop":    "system:admin",
+	"db-mysql.server.restart": "system:admin",
+	"db-mysql.server.reload":  "system:admin",
+	"db-mysql.server.enable":  "system:admin",
+	"db-mysql.server.disable": "system:admin",
+	"db-mysql.server.logs":    "system:read",
 }
 
 var capabilityTestPrivileged = map[string]bool{

@@ -1,10 +1,11 @@
 {
   "id": "db-mysql",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "protocol": "kore.plugin.v1",
-  "requires_kore": ">=0.1.0 <0.2.0",
+  "requires_kore": ">=0.1.15 <0.2.0",
   "capabilities": [
-    "system:admin"
+    "system:admin",
+    "system:read"
   ],
   "method_capabilities": {
     "db-mysql.config.get": "system:read",
@@ -32,6 +33,13 @@
     "db-mysql.updateRow": "system:admin",
     "db-mysql.deleteRow": "system:admin",
     "db-mysql.createIndex": "system:admin",
-    "db-mysql.dropIndex": "system:admin"
+    "db-mysql.dropIndex": "system:admin",
+    "db-mysql.server.start": "system:admin",
+    "db-mysql.server.stop": "system:admin",
+    "db-mysql.server.restart": "system:admin",
+    "db-mysql.server.reload": "system:admin",
+    "db-mysql.server.enable": "system:admin",
+    "db-mysql.server.disable": "system:admin",
+    "db-mysql.server.logs": "system:read"
   }
 }

@@ -1,13 +1,14 @@
 {
   "id": "db-mysql",
   "name": "MySQL/MariaDB 管理插件",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "protocol": "kore.plugin.v1",
   "lifecycle": "lazy",
   "depth_level": "production",
   "entry": "bin/db-mysql",
   "capabilities": [
-    "system:admin"
+    "system:admin",
+    "system:read"
   ],
   "method_capabilities": {
     "db-mysql.config.get": "system:read",
@@ -35,10 +36,18 @@
     "db-mysql.updateRow": "system:admin",
     "db-mysql.deleteRow": "system:admin",
     "db-mysql.createIndex": "system:admin",
-    "db-mysql.dropIndex": "system:admin"
+    "db-mysql.dropIndex": "system:admin",
+    "db-mysql.server.start": "system:admin",
+    "db-mysql.server.stop": "system:admin",
+    "db-mysql.server.restart": "system:admin",
+    "db-mysql.server.reload": "system:admin",
+    "db-mysql.server.enable": "system:admin",
+    "db-mysql.server.disable": "system:admin",
+    "db-mysql.server.logs": "system:read"
   },
   "triggers": [],
-  "requires_kore": ">=0.1.0 <0.2.0",
+  "requires_root": true,
+  "requires_kore": ">=0.1.15 <0.2.0",
   "resources": {
     "memory_mb": 8,
     "cpu_quota": "20%",
@@ -49,7 +58,46 @@
     "db-postgres"
   ],
   "scenario_tags": [
-    "data"
+    "data",
+    "ops"
   ],
-  "size_bytes": 1621583
+  "size_bytes": 1621583,
+  "root_actions": [
+    {
+      "id": "systemctl-start",
+      "argv": ["systemctl", "start"],
+      "timeout_s": 30,
+      "description": "启动 MySQL/MariaDB unit（unit 由插件按受控形状追加；受保护单元在形状层拒绝）"
+    },
+    {
+      "id": "systemctl-stop",
+      "argv": ["systemctl", "stop"],
+      "timeout_s": 30,
+      "description": "停止 MySQL/MariaDB unit（unit 由插件按受控形状追加；受保护单元在形状层拒绝）"
+    },
+    {
+      "id": "systemctl-restart",
+      "argv": ["systemctl", "restart"],
+      "timeout_s": 30,
+      "description": "重启 MySQL/MariaDB unit（unit 由插件按受控形状追加；受保护单元在形状层拒绝）"
+    },
+    {
+      "id": "systemctl-reload",
+      "argv": ["systemctl", "reload"],
+      "timeout_s": 30,
+      "description": "重载 MySQL/MariaDB unit（unit 由插件按受控形状追加；受保护单元在形状层拒绝）"
+    },
+    {
+      "id": "systemctl-enable",
+      "argv": ["systemctl", "enable"],
+      "timeout_s": 30,
+      "description": "开启 MySQL/MariaDB 开机自启（unit 由插件按受控形状追加；受保护单元在形状层拒绝）"
+    },
+    {
+      "id": "systemctl-disable",
+      "argv": ["systemctl", "disable"],
+      "timeout_s": 30,
+      "description": "关闭 MySQL/MariaDB 开机自启（unit 由插件按受控形状追加；受保护单元在形状层拒绝）"
+    }
+  ]
 }

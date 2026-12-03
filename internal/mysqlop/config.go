@@ -29,6 +29,12 @@ const (
 	EnvExportDir = "KORE_DB_EXPORT_DIR"
 	// EnvRoot 是插件数据根目录，供缺省 instances.json 使用。
 	EnvRoot = "KORE_MYSQL_ROOT"
+	// EnvService 覆盖实例对应的 systemd 单元名（空则按候选探测）。
+	EnvService = "KORE_MYSQL_SERVICE"
+	// EnvSystemctl 覆盖 systemctl 路径（缺省 PATH 中的 systemctl）。
+	EnvSystemctl = "KORE_MYSQL_SYSTEMCTL"
+	// EnvUnits 覆盖 systemd 单元候选（逗号分隔，缺省 mysql,mariadb,mysqld）。
+	EnvUnits = "KORE_MYSQL_UNITS"
 
 	defaultBin = "mysql"
 	// defaultDumpBin 是导出工具缺省值；与 mysql 客户端一样由宿主机提供。
