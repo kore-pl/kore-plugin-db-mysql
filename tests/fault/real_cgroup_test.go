@@ -106,7 +106,8 @@ func requireUserScopeMemoryLimit(t *testing.T, systemdRun, sh string) {
 	probe := `p="/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)"; ` +
 		`printf "max=%s swapmax=%s\n" "$(cat "$p/memory.max")" "$(cat "$p/memory.swap.max")"`
 	out, err := exec.Command(systemdRun,
-		"--user", "--scope", "--collect", "--quiet", "--unit", unit,
+		"--user", "--scope", "--collect", "--quiet",
+		"--slice=kore-test.slice", "--unit", unit,
 		"-p", "MemoryMax="+realCgroupMemoryMax, "-p", "MemorySwapMax=0",
 		"--", sh, "-c", probe,
 	).CombinedOutput()
@@ -149,7 +150,7 @@ func cgroupRunnerScript(pidPath, systemdRun, unit, standIn string) string {
 		"XDG_RUNTIME_DIR=\"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\"\n" +
 		"export XDG_RUNTIME_DIR\n" +
 		"exec " + shellSingleQuote(systemdRun) +
-		" --user --scope --collect --quiet --unit " + shellSingleQuote(unit) +
+		" --user --scope --collect --quiet --slice=kore-test.slice --unit " + shellSingleQuote(unit) +
 		" -p MemoryMax=" + realCgroupMemoryMax +
 		" -p MemorySwapMax=0 -- " + shellSingleQuote(standIn) + "\n"
 }
