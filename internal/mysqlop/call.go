@@ -36,6 +36,8 @@ func Call(method string, params json.RawMessage, cfg Config, exec Executor) (jso
 		return callPackageInstall(params, cfg)
 	case "package.upgrade":
 		return callPackageUpgrade(params, cfg)
+	case "package.uninstall":
+		return callPackageUninstall(params, cfg)
 	case "instances":
 		return callInstances(params, cfg, exec)
 	case "databases":
@@ -105,7 +107,7 @@ func businessVerb(method string) (string, bool) {
 		"describeTable", "indexes", "createIndex", "dropIndex", "explain",
 		"server.start", "server.stop", "server.restart", "server.reload",
 		"server.enable", "server.disable", "server.logs",
-		"package.plan", "package.install", "package.upgrade":
+		"package.plan", "package.install", "package.upgrade", "package.uninstall":
 		return verb, true
 	}
 	return "", false

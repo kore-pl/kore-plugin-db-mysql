@@ -1,7 +1,7 @@
 {
   "id": "db-mysql",
   "name": "MySQL/MariaDB 管理插件",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "protocol": "kore.plugin.v1",
   "lifecycle": "lazy",
   "depth_level": "production",
@@ -46,7 +46,8 @@
     "db-mysql.server.logs": "system:read",
     "db-mysql.package.plan": "system:read",
     "db-mysql.package.install": "system:admin",
-    "db-mysql.package.upgrade": "system:admin"
+    "db-mysql.package.upgrade": "system:admin",
+    "db-mysql.package.uninstall": "system:admin"
   },
   "triggers": [],
   "requires_root": true,
@@ -112,7 +113,10 @@
       "id": "pkg-apt-install",
       "argv": ["apt-get", "install", "-y", "--no-install-recommends"],
       "timeout_s": 300,
-      "description": "安装 MySQL/MariaDB 软件包（包名由插件按受控闭集追加）"
+      "description": "安装 MySQL/MariaDB 软件包（包名由插件按受控闭集追加）",
+      "writes_host": true,
+      "target": "数据库软件包",
+      "purge_kind": "package.remove"
     },
     {
       "id": "pkg-apt-upgrade",
@@ -130,13 +134,28 @@
       "id": "pkg-dnf-install",
       "argv": ["dnf", "install", "-y"],
       "timeout_s": 300,
-      "description": "安装 MySQL/MariaDB 软件包（包名由插件按受控闭集追加）"
+      "description": "安装 MySQL/MariaDB 软件包（包名由插件按受控闭集追加）",
+      "writes_host": true,
+      "target": "数据库软件包",
+      "purge_kind": "package.remove"
     },
     {
       "id": "pkg-dnf-upgrade",
       "argv": ["dnf", "upgrade", "-y"],
       "timeout_s": 300,
       "description": "升级 MySQL/MariaDB 软件包（包名由插件按受控闭集追加）"
+    },
+    {
+      "id": "pkg-apt-remove",
+      "argv": ["apt-get", "remove", "-y"],
+      "timeout_s": 300,
+      "description": "卸载 MySQL/MariaDB 软件包（保留数据目录；包名由插件按受控闭集追加）"
+    },
+    {
+      "id": "pkg-dnf-remove",
+      "argv": ["dnf", "remove", "-y"],
+      "timeout_s": 300,
+      "description": "卸载 MySQL/MariaDB 软件包（保留数据目录；包名由插件按受控闭集追加）"
     }
   ]
 }

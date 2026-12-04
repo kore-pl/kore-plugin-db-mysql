@@ -18,9 +18,10 @@ import (
 
 // 包管理动作（对外参数 action 的取值）。
 const (
-	PackageActionPlan    = "plan"
-	PackageActionInstall = "install"
-	PackageActionUpgrade = "upgrade"
+	PackageActionPlan      = "plan"
+	PackageActionInstall   = "install"
+	PackageActionUpgrade   = "upgrade"
+	PackageActionUninstall = "uninstall"
 )
 
 // 包管理器标识。
@@ -34,9 +35,11 @@ const (
 	actionAptUpdate  = "pkg-apt-update"
 	actionAptInstall = "pkg-apt-install"
 	actionAptUpgrade = "pkg-apt-upgrade"
+	actionAptRemove  = "pkg-apt-remove"
 	actionDNFRefresh = "pkg-dnf-makecache"
 	actionDNFInstall = "pkg-dnf-install"
 	actionDNFUpgrade = "pkg-dnf-upgrade"
+	actionDNFRemove  = "pkg-dnf-remove"
 )
 
 // packageParams 是 package.plan / install / upgrade 的入参。
@@ -65,6 +68,7 @@ type PackagePlan struct {
 	UpdateAction   string             `json:"update_action,omitempty"`
 	InstallAction  string             `json:"install_action,omitempty"`
 	UpgradeAction  string             `json:"upgrade_action,omitempty"`
+	RemoveAction   string             `json:"remove_action,omitempty"`
 	Steps          []string           `json:"steps"`
 	Warnings       []string           `json:"warnings,omitempty"`
 	BlockedReason  string             `json:"blocked_reason,omitempty"`
@@ -119,6 +123,11 @@ func callPackageUpgrade(raw json.RawMessage, cfg Config) (json.RawMessage, *plug
 	return callPackageWrite(raw, cfg, PackageActionUpgrade)
 }
 
+// callPackageUninstall 卸载已安装的软件包（remove，保留数据目录）；dry_run 只返回计划。
+func callPackageUninstall(raw json.RawMessage, cfg Config) (json.RawMessage, *pluginapi.Error) {
+	return callPackageWrite(raw, cfg, PackageActionUninstall)
+}
+
 // callPackageWrite 是 install / upgrade 的共用执行面。
 func callPackageWrite(raw json.RawMessage, cfg Config, action string) (json.RawMessage, *pluginapi.Error) {
 	var p packageParams
@@ -141,6 +150,15 @@ func callPackageWrite(raw json.RawMessage, cfg Config, action string) (json.RawM
 			message = fmt.Sprintf("软件包 %s 未安装，无法升级；请先执行 install", plan.Package)
 		}
 		return nil, &pluginapi.Error{Code: pluginapi.E_NOTFOUND, Message: message}
+	}
+	if action == PackageActionUninstall && !plan.Installed {
+		return nil, &pluginapi.Error{Code: pluginapi.E_NOTFOUND,
+			Message: fmt.Sprintf("软件包 %s 未安装，无需卸载", plan.Package)}
+	}
+	// 安装动作写账本时以 package.remove 作为回滚；若目标已安装，回滚会误删
+	// 用户原有软件，因此安装只允许「从未安装 → 已安装」。
+	if action == PackageActionInstall && plan.Installed {
+		return nil, invalid(fmt.Sprintf("软件包 %s 已安装；如需升级请使用 upgrade", plan.Package))
 	}
 	if cfg.RootAction == nil {
 		return nil, &pluginapi.Error{
@@ -175,7 +193,7 @@ func buildPackagePlan(cfg Config, requested, action string) (PackagePlan, *plugi
 		return plan, nil
 	}
 	plan.Supported = true
-	plan.UpdateAction, plan.InstallAction, plan.UpgradeAction = packageActionIDs(manager)
+	plan.UpdateAction, plan.InstallAction, plan.UpgradeAction, plan.RemoveAction = packageActionIDs(manager)
 
 	probe := cfg.Package.probe()
 	for _, candidate := range packageCandidates(manager) {
@@ -230,8 +248,9 @@ func selectPackage(plan PackagePlan, requested, action string) (string, *plugina
 		return "", invalid("检测到多个数据库软件包同时安装（" + candidateNames(installed) +
 			"），请用 package 显式指定目标")
 	}
-	// plan 只展示候选；upgrade 未安装时交给调用方给 E_NOTFOUND（不是参数错误）。
-	if action == PackageActionPlan || action == PackageActionUpgrade {
+	// plan 只展示候选；upgrade / uninstall 未安装时交给调用方给 E_NOTFOUND。
+	if action == PackageActionPlan || action == PackageActionUpgrade ||
+		action == PackageActionUninstall {
 		return "", nil
 	}
 	return "", invalid("未检测到已安装的数据库软件包，请用 package 显式指定要安装的包（可选：" +
@@ -299,16 +318,19 @@ func managerBinary(manager string) string {
 	return "apt-get"
 }
 
-// packageActionIDs 返回该包管理器的三条动作 id。
-func packageActionIDs(manager string) (update, install, upgrade string) {
+// packageActionIDs 返回该包管理器的四条动作 id。
+func packageActionIDs(manager string) (update, install, upgrade, remove string) {
 	if manager == packageManagerDNF {
-		return actionDNFRefresh, actionDNFInstall, actionDNFUpgrade
+		return actionDNFRefresh, actionDNFInstall, actionDNFUpgrade, actionDNFRemove
 	}
-	return actionAptUpdate, actionAptInstall, actionAptUpgrade
+	return actionAptUpdate, actionAptInstall, actionAptUpgrade, actionAptRemove
 }
 
 // packageSteps 生成面向人的步骤（与 root_actions 的 argv 对应）。
 func packageSteps(manager, action, pkg string) []string {
+	if action == PackageActionUninstall {
+		return []string{removeCommand(manager, pkg)}
+	}
 	if action == PackageActionPlan {
 		return []string{updateCommand(manager), installCommand(manager, PackageActionInstall, pkg)}
 	}
@@ -324,6 +346,9 @@ func updateCommand(manager string) string {
 }
 
 func installCommand(manager, action, pkg string) string {
+	if pkg == "" {
+		pkg = "<package>"
+	}
 	if action == PackageActionUpgrade {
 		if manager == packageManagerDNF {
 			return "dnf upgrade -y " + pkg
@@ -334,6 +359,16 @@ func installCommand(manager, action, pkg string) string {
 		return "dnf install -y " + pkg
 	}
 	return "apt-get install -y --no-install-recommends " + pkg
+}
+
+func removeCommand(manager, pkg string) string {
+	if pkg == "" {
+		pkg = "<package>"
+	}
+	if manager == packageManagerDNF {
+		return "dnf remove -y " + pkg
+	}
+	return "apt-get remove -y " + pkg
 }
 
 // candidateNames 返回候选包摘要（错误提示用）。

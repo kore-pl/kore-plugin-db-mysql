@@ -1,6 +1,6 @@
 {
   "id": "db-mysql",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "protocol": "kore.plugin.v1",
   "requires_kore": ">=0.1.15 <0.2.0",
   "capabilities": [
@@ -43,6 +43,7 @@
     "db-mysql.server.logs": "system:read",
     "db-mysql.package.plan": "system:read",
     "db-mysql.package.install": "system:admin",
-    "db-mysql.package.upgrade": "system:admin"
+    "db-mysql.package.upgrade": "system:admin",
+    "db-mysql.package.uninstall": "system:admin"
   }
 }
