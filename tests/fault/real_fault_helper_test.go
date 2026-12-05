@@ -1,7 +1,7 @@
 //go:build linux
 
 // 真实故障套件（task-113 / task-125）：真实子进程 SIGKILL、真实 100ms context 超时、
-// 真实内核 ENOSPC、真实 cgroup OOM（systemd-run 用户 scope memory.max=32M）、真实容器停机。
+// 真实内核 ENOSPC、真实 cgroup 内存软限（委派子树 memory.high，节流不杀进程）、真实容器停机。
 //
 // 五类都由 KORE_REAL_FAULT=1 门控：未开启时 `go test ./tests/fault/...` 只跑进程内
 // 合成用例，真实用例打印 skip 原因（含可复现命令）后跳过——skip 不是通过，
