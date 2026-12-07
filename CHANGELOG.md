@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.10.0 (2026-12-04)
+
+- feat(卸载): 新增 `package.uninstall`——经内核 root-action 执行包管理器 remove，
+  **保留数据目录**；执行后回读，仍已安装即 `E_UPSTREAM`，不把「命令退出 0」当生效。
+- feat(安装回滚): 安装动作要求目标未安装，并声明 `writes_host` + `purge_kind=package.remove`，
+  使账本回滚能真正撤销本次安装而不是误删原有软件。
+- chore: 版本 bump 0.9.0 → 0.10.0；`info.json` / `manifest.json` 同步，新增 2 条 remove root_actions。
+- test: 覆盖卸载成功、未安装时拒绝、已安装再安装被拒绝三条路径。
+
+## 0.9.0 (2026-12-04)
+
+- feat(包管理): 新增 `package.plan`（只读）/ `package.install` / `package.upgrade` 三个方法。
+- feat(执行面): 经内核 root-action 调用 apt-get 或 dnf 的 update + install/only-upgrade；
+  包名限定受控闭集，执行后回读 dpkg/rpm 版本——版本未变化不伪造成功。
+- chore: 版本 bump 0.8.0 → 0.9.0；`info.json` / `manifest.json` 同步，新增 6 条 root_actions；
+  root-action 客户端超时提高到 330s，覆盖最长安装动作。
+- test: fault 测试的 systemd scope 收进 `kore-test.slice`，避免 OOM 污染系统日志。
+
 ## 0.8.0 (2026-12-04)
 
 **生命周期面补齐（对标校正）**，`0.7.1 → 0.8.0`（feat = minor）。
