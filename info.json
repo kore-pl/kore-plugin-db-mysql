@@ -65,7 +65,7 @@
     "data",
     "ops"
   ],
-  "size_bytes": 1621583,
+  "size_bytes": 2972435,
   "root_actions": [
     {
       "id": "systemctl-start",
