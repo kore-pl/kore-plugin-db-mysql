@@ -115,7 +115,7 @@ func callInsertRow(raw json.RawMessage, cfg Config, exec Executor) (json.RawMess
 		return nil, invalid("缺少 values：请显式给出每列的 kind/value")
 	}
 	if len(p.Columns) != len(p.Values) {
-		return nil, invalid("columns 与 values 数量不一致")
+		return nil, invalid("columns 与 values 数量不一致，请逐列补齐后重试")
 	}
 	instance, perr := resolveInstance(cfg, p.Instance)
 	if perr != nil {
@@ -150,7 +150,7 @@ func callUpdateRow(raw json.RawMessage, cfg Config, exec Executor) (json.RawMess
 		return nil, perr
 	}
 	if len(p.Values) == 0 || len(p.Columns) != len(p.Values) {
-		return nil, invalid("updateRow 需要 columns/values 且数量一致")
+		return nil, invalid("updateRow 需要 columns/values 且数量一致，请逐列补齐后重试")
 	}
 	where, whereValues, perr := whereSQL(p.PrimaryKey)
 	if perr != nil {
@@ -263,7 +263,7 @@ func callCreateIndex(raw json.RawMessage, cfg Config, exec Executor) (json.RawMe
 		return nil, perr
 	}
 	if err := ValidateTableName(p.Name); err != nil || len(p.Name) > MaxIndexNameLength {
-		return nil, invalid("索引名非法：只允许字母数字下划线，长度 1-64")
+		return nil, invalid("索引名非法：只允许字母数字下划线，长度 1-64，请改名后重试")
 	}
 	if len(p.Columns) == 0 || len(p.Columns) > MaxIndexColumns {
 		return nil, invalid(fmt.Sprintf("columns 数量须在 [1,%d]", MaxIndexColumns))
@@ -299,7 +299,7 @@ func callDropIndex(raw json.RawMessage, cfg Config, exec Executor) (json.RawMess
 		return nil, perr
 	}
 	if err := ValidateTableName(p.Name); err != nil || len(p.Name) > MaxIndexNameLength {
-		return nil, invalid("索引名非法：只允许字母数字下划线，长度 1-64")
+		return nil, invalid("索引名非法：只允许字母数字下划线，长度 1-64，请改名后重试")
 	}
 	instance, perr := resolveInstance(cfg, p.Instance)
 	if perr != nil {

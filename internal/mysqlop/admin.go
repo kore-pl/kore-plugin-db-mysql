@@ -74,7 +74,7 @@ func callCreateDatabase(raw json.RawMessage, cfg Config, exec Executor) (json.Ra
 		return nil, perr
 	}
 	if p.Name == "" {
-		return nil, invalid("缺少必填参数 name")
+		return nil, invalid("缺少必填参数 name，请填写名称后重试")
 	}
 	if err := ValidateDatabaseName(p.Name); err != nil {
 		return nil, invalid(err.Error())
@@ -117,7 +117,7 @@ func callDropDatabase(raw json.RawMessage, cfg Config, exec Executor) (json.RawM
 		return nil, perr
 	}
 	if p.Name == "" {
-		return nil, invalid("缺少必填参数 name")
+		return nil, invalid("缺少必填参数 name，请填写名称后重试")
 	}
 	if err := ValidateDatabaseName(p.Name); err != nil {
 		return nil, invalid(err.Error())
@@ -150,7 +150,7 @@ func callCreateUser(raw json.RawMessage, cfg Config, exec Executor) (json.RawMes
 		return nil, perr
 	}
 	if p.User == "" {
-		return nil, invalid("缺少必填参数 user")
+		return nil, invalid("缺少必填参数 user，请填写用户名后重试")
 	}
 	if err := ValidateAccountUser(p.User); err != nil {
 		return nil, invalid(err.Error())
@@ -191,7 +191,7 @@ func callDropUser(raw json.RawMessage, cfg Config, exec Executor) (json.RawMessa
 		return nil, perr
 	}
 	if p.User == "" {
-		return nil, invalid("缺少必填参数 user")
+		return nil, invalid("缺少必填参数 user，请填写用户名后重试")
 	}
 	if err := ValidateAccountUser(p.User); err != nil {
 		return nil, invalid(err.Error())
@@ -230,7 +230,7 @@ func callGrant(raw json.RawMessage, cfg Config, exec Executor) (json.RawMessage,
 		return nil, perr
 	}
 	if p.User == "" {
-		return nil, invalid("缺少必填参数 user")
+		return nil, invalid("缺少必填参数 user，请填写用户名后重试")
 	}
 	if err := ValidateAccountUser(p.User); err != nil {
 		return nil, invalid(err.Error())
@@ -243,7 +243,7 @@ func callGrant(raw json.RawMessage, cfg Config, exec Executor) (json.RawMessage,
 		return nil, invalid(err.Error())
 	}
 	if p.Database == "" {
-		return nil, invalid("缺少必填参数 database")
+		return nil, invalid("缺少必填参数 database，请填写数据库名后重试")
 	}
 	if err := ValidateDatabaseName(p.Database); err != nil {
 		return nil, invalid(err.Error())
@@ -265,7 +265,7 @@ func callGrant(raw json.RawMessage, cfg Config, exec Executor) (json.RawMessage,
 // normalizePrivileges 把权限列表归一化为大写白名单集合：去空、去重、保持输入顺序。
 func normalizePrivileges(raw []string) ([]string, *pluginapi.Error) {
 	if len(raw) == 0 {
-		return nil, invalid("缺少必填参数 privileges")
+		return nil, invalid("缺少必填参数 privileges，请填写权限列表后重试")
 	}
 	seen := make(map[string]struct{}, len(raw))
 	out := make([]string, 0, len(raw))
@@ -273,11 +273,11 @@ func normalizePrivileges(raw []string) ([]string, *pluginapi.Error) {
 		privilege := strings.ToUpper(strings.TrimSpace(item))
 		switch {
 		case privilege == "":
-			return nil, invalid("privileges 含空项")
+			return nil, invalid("privileges 含空项，请去除空项后重试")
 		case privilege == "ALL" || privilege == "ALL PRIVILEGES":
 			return nil, invalid("拒绝 ALL PRIVILEGES：请显式列出白名单内的权限（" + privilegeOrder + "）")
 		case privilege == "GRANT OPTION":
-			return nil, invalid("拒绝 GRANT OPTION：授权不可再转授")
+			return nil, invalid("拒绝 GRANT OPTION：授权不可再转授，请改用普通权限后重试")
 		}
 		if _, ok := grantPrivileges[privilege]; !ok {
 			return nil, invalid(fmt.Sprintf("权限 %q 不在白名单内（允许: %s）", item, privilegeOrder))
@@ -289,7 +289,7 @@ func normalizePrivileges(raw []string) ([]string, *pluginapi.Error) {
 		out = append(out, privilege)
 	}
 	if len(out) == 0 {
-		return nil, invalid("缺少必填参数 privileges")
+		return nil, invalid("缺少必填参数 privileges，请填写权限列表后重试")
 	}
 	return out, nil
 }

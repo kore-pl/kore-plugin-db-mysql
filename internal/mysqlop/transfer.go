@@ -23,7 +23,7 @@ func callExport(raw json.RawMessage, cfg Config, exec Executor) (json.RawMessage
 		return nil, perr
 	}
 	if p.Database == "" {
-		return nil, invalid("缺少必填参数 database")
+		return nil, invalid("缺少必填参数 database，请填写数据库名后重试")
 	}
 	if err := ValidateDatabaseName(p.Database); err != nil {
 		return nil, invalid(err.Error())
@@ -71,7 +71,7 @@ func callImport(raw json.RawMessage, cfg Config, exec Executor) (json.RawMessage
 		return nil, perr
 	}
 	if p.Database == "" {
-		return nil, invalid("缺少必填参数 database")
+		return nil, invalid("缺少必填参数 database，请填写数据库名后重试")
 	}
 	if err := ValidateDatabaseName(p.Database); err != nil {
 		return nil, invalid(err.Error())
@@ -89,7 +89,7 @@ func callImport(raw json.RawMessage, cfg Config, exec Executor) (json.RawMessage
 		return nil, internalErr("读取导入文件信息失败: " + err.Error())
 	}
 	if info.Size() == 0 {
-		return nil, invalid("导入文件为空: " + p.FilePath)
+		return nil, invalid("导入文件为空，请重新选择非空文件后重试: " + p.FilePath)
 	}
 	if info.Size() > maxTransferBytes {
 		return nil, invalid(fmt.Sprintf("导入文件 %d 字节超过 256 MiB 上限", info.Size()))

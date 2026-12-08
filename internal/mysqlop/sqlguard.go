@@ -44,42 +44,42 @@ var explainAnalyzeRE = regexp.MustCompile(`^EXPLAIN\s+ANALYZE\s+(FORMAT\s*=\s*[A
 // 可执行注释 /*! ... */、写文件、加锁读与阻塞函数。
 func ValidateReadOnlySQL(sql string) *pluginapi.Error {
 	if strings.TrimSpace(sql) == "" {
-		return invalid("sql 不得为空")
+		return invalid("sql 不得为空，请填写要执行的语句")
 	}
 	if len(sql) > maxSQLBytes {
-		return invalid("sql 超过 64 KiB 上限")
+		return invalid("sql 超过 64 KiB 上限，请缩短语句后重试")
 	}
 	if strings.ContainsRune(sql, 0) {
-		return invalid("sql 含 NUL 字节")
+		return invalid("sql 含 NUL 字节，请去除该字符后重试")
 	}
 	sanitized, err := sanitizeSQL(sql)
 	if err != nil {
-		return invalid("sql 非法: " + err.Error())
+		return invalid("sql 非法，请检查语句后重试: " + err.Error())
 	}
 	statement := strings.TrimSpace(sanitized)
 	if statement == "" {
-		return invalid("sql 不得为空")
+		return invalid("sql 不得为空，请填写要执行的语句")
 	}
 	// 允许且仅允许一个结尾分号；其余分号都视为多语句。
 	if strings.HasSuffix(statement, ";") {
 		statement = strings.TrimSpace(strings.TrimSuffix(statement, ";"))
 	}
 	if strings.Contains(statement, ";") {
-		return invalid("只允许单条只读语句，禁止多条语句（分号只能出现在末尾）")
+		return invalid("只允许单条只读语句，禁止多条语句（分号只能出现在末尾），请拆分后逐条查询")
 	}
 	keyword := firstKeyword(statement)
 	if _, ok := readOnlyLeadingKeywords[keyword]; !ok {
-		return invalid("只读白名单拒绝: 语句必须以 SELECT/SHOW/DESCRIBE/EXPLAIN 开头")
+		return invalid("只读白名单拒绝: 语句必须以 SELECT/SHOW/DESCRIBE/EXPLAIN 开头，请改用只读语句后重试")
 	}
 	upper := strings.ToUpper(statement)
 	if keyword == "EXPLAIN" {
 		if regexp.MustCompile(`\bANALYZE\b`).MatchString(upper) && !explainAnalyzeRE.MatchString(upper) {
-			return invalid("只读白名单拒绝: EXPLAIN ANALYZE 只允许分析 SELECT")
+			return invalid("只读白名单拒绝: EXPLAIN ANALYZE 只允许分析 SELECT，请改用 SELECT 后重试")
 		}
 	}
 	for _, f := range forbiddenSQL {
 		if f.re.MatchString(upper) {
-			return invalid("只读白名单拒绝: " + f.msg)
+			return invalid("只读白名单拒绝，请改用只读语句后重试: " + f.msg)
 		}
 	}
 	return nil

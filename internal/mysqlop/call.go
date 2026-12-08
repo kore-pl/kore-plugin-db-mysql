@@ -116,7 +116,7 @@ func businessVerb(method string) (string, bool) {
 // findInstance 按名字取实例配置；名字非法返回 E_INVALID，未配置返回 E_NOTFOUND。
 func findInstance(cfg Config, name string) (InstanceConfig, *pluginapi.Error) {
 	if name == "" {
-		return InstanceConfig{}, invalid("缺少必填参数 instance")
+		return InstanceConfig{}, invalid("缺少必填参数 instance，请填写实例名后重试")
 	}
 	if err := validateInstanceName(name); err != nil {
 		return InstanceConfig{}, invalid(err.Error())
@@ -198,13 +198,13 @@ func unsupported(msg string) *pluginapi.Error {
 func decodeParams(raw json.RawMessage, target any) *pluginapi.Error {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || string(trimmed) == "null" {
-		return invalid("缺少必填参数对象")
+		return invalid("缺少必填参数对象，请补充参数后重试")
 	}
 	if trimmed[0] != '{' {
-		return invalid("params 必须是 JSON 对象")
+		return invalid("params 必须是 JSON 对象，请改为对象后重试")
 	}
 	if err := json.Unmarshal(trimmed, target); err != nil {
-		return invalid("params 解析失败: " + err.Error())
+		return invalid("params 解析失败，请检查参数格式后重试: " + err.Error())
 	}
 	return nil
 }

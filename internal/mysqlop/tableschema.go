@@ -296,7 +296,7 @@ func validateColumnName(name string) *pluginapi.Error {
 		return invalid("列名不得为空，且长度不应超过 " + strconv.Itoa(MaxColumnNameLength) + "，请检查列名后重试")
 	}
 	if !tableNameRE.MatchString(name) {
-		return invalid("列名 " + name + " 非法：只应使用字母、数字与下划线，请改名后重试")
+		return invalid("列名无效，请检查后改名重试: " + name + " 非法：只应使用字母、数字与下划线，请改名后重试")
 	}
 	return nil
 }
@@ -337,7 +337,7 @@ func whereSQL(conditions []TableWhereCondition) (string, []string, *pluginapi.Er
 		return "", nil, nil
 	}
 	if len(conditions) > MaxWhereConditions {
-		return "", nil, invalid("where 条件数超过 " + strconv.Itoa(MaxWhereConditions) + "，请拆分查询后重试")
+		return "", nil, invalid("where 条件数超过上限，请拆分查询后重试: " + strconv.Itoa(MaxWhereConditions))
 	}
 	operators := map[string]string{
 		"=": "=", "!=": "!=", ">": ">", ">=": ">=", "<": "<", "<=": "<=", "like": "LIKE",
@@ -384,7 +384,7 @@ func orderSQL(columns []TableOrderColumn) (string, *pluginapi.Error) {
 		return "", nil
 	}
 	if len(columns) > MaxOrderColumns {
-		return "", invalid("order 列数超过 " + strconv.Itoa(MaxOrderColumns) + "，请减少排序列后重试")
+		return "", invalid("order 列数超过上限，请减少排序列后重试: " + strconv.Itoa(MaxOrderColumns))
 	}
 	parts := make([]string, 0, len(columns))
 	for _, item := range columns {
@@ -409,7 +409,7 @@ func validatePrimaryKey(conditions []TableWhereCondition) *pluginapi.Error {
 		return invalid("缺少 primary_key：请显式给出主键定位条件，例如 [{column:\"id\",op:\"=\",value:{kind:\"number\",value:\"1\"}}]")
 	}
 	if len(conditions) > MaxPrimaryKeyColumns {
-		return invalid("primary_key 列数超过 " + strconv.Itoa(MaxPrimaryKeyColumns) + "，请减少定位列后重试")
+		return invalid("primary_key 列数超过上限，请减少定位列后重试: " + strconv.Itoa(MaxPrimaryKeyColumns))
 	}
 	for _, condition := range conditions {
 		if strings.EqualFold(strings.TrimSpace(condition.Op), "like") {

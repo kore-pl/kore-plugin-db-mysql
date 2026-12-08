@@ -245,8 +245,8 @@ func selectPackage(plan PackagePlan, requested, action string) (string, *plugina
 		return installed[0].Package, nil
 	}
 	if len(installed) > 1 {
-		return "", invalid("检测到多个数据库软件包同时安装（" + candidateNames(installed) +
-			"），请用 package 显式指定目标")
+		return "", invalid("检测到多个数据库软件包同时安装，请用 package 显式指定目标（" + candidateNames(installed) +
+			"）")
 	}
 	// plan 只展示候选；upgrade / uninstall 未安装时交给调用方给 E_NOTFOUND。
 	if action == PackageActionPlan || action == PackageActionUpgrade ||

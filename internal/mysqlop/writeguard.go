@@ -49,27 +49,27 @@ var ddlWriteKeywords = map[string]struct{}{
 // 只允许单条语句、拒绝 NUL 与反斜杠客户端命令、拒绝可执行注释与侧信道函数。
 func ValidateWriteSQL(sql string, confirm bool, confirmText string) (string, *pluginapi.Error) {
 	if strings.TrimSpace(sql) == "" {
-		return "", invalid("sql 不得为空")
+		return "", invalid("sql 不得为空，请填写要执行的语句")
 	}
 	if len(sql) > maxSQLBytes {
-		return "", invalid("sql 超过 64 KiB 上限")
+		return "", invalid("sql 超过 64 KiB 上限，请缩短语句后重试")
 	}
 	if strings.ContainsRune(sql, 0) {
-		return "", invalid("sql 含 NUL 字节")
+		return "", invalid("sql 含 NUL 字节，请去除该字符后重试")
 	}
 	sanitized, err := sanitizeSQL(sql)
 	if err != nil {
-		return "", invalid("sql 非法: " + err.Error())
+		return "", invalid("sql 非法，请检查语句后重试: " + err.Error())
 	}
 	statement := strings.TrimSpace(sanitized)
 	if statement == "" {
-		return "", invalid("sql 不得为空")
+		return "", invalid("sql 不得为空，请填写要执行的语句")
 	}
 	if strings.HasSuffix(statement, ";") {
 		statement = strings.TrimSpace(strings.TrimSuffix(statement, ";"))
 	}
 	if strings.Contains(statement, ";") {
-		return "", invalid("只允许单条语句，禁止多条语句（分号只能出现在末尾）")
+		return "", invalid("只允许单条语句，禁止多条语句（分号只能出现在末尾），请拆分后逐条执行")
 	}
 
 	keyword := firstKeyword(statement)
@@ -83,18 +83,18 @@ func ValidateWriteSQL(sql string, confirm bool, confirmText string) (string, *pl
 	} else if _, ok := ddlWriteKeywords[keyword]; ok {
 		kind = ExecKindDDL
 	} else {
-		return "", invalid("写入白名单拒绝: 语句必须以 INSERT/UPDATE/DELETE/REPLACE 或 DROP/TRUNCATE/ALTER/CREATE/RENAME/GRANT/REVOKE 开头")
+		return "", invalid("写入白名单拒绝: 语句必须以 INSERT/UPDATE/DELETE/REPLACE 或 DROP/TRUNCATE/ALTER/CREATE/RENAME/GRANT/REVOKE 开头，请改用允许的语句后重试")
 	}
 
 	upper := strings.ToUpper(statement)
 	for _, f := range forbiddenSQL {
 		if f.re.MatchString(upper) {
-			return "", invalid("写入白名单拒绝: " + f.msg)
+			return "", invalid("写入白名单拒绝，请改用允许的写语句后重试: " + f.msg)
 		}
 	}
 	// LOAD DATA 会把宿主文件内容写进库，属于侧信道；首关键字白名单已挡，这里再点明原因。
 	if strings.Contains(upper, "LOAD DATA") {
-		return "", invalid("写入白名单拒绝: 禁止 LOAD DATA（读宿主文件）")
+		return "", invalid("写入白名单拒绝: 禁止 LOAD DATA（读宿主文件），请改用 INSERT 语句导入")
 	}
 
 	if !confirm {

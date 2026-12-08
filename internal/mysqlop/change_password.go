@@ -76,7 +76,7 @@ func callChangePassword(raw json.RawMessage, cfg Config, exec Executor) (json.Ra
 		return nil, perr
 	}
 	if p.User == "" {
-		return nil, invalid("缺少必填参数 user")
+		return nil, invalid("缺少必填参数 user，请填写用户名后重试")
 	}
 	if err := ValidateAccountUser(p.User); err != nil {
 		return nil, invalid(err.Error())
