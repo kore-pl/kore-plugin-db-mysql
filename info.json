@@ -1,7 +1,7 @@
 {
   "id": "db-mysql",
   "name": "MySQL/MariaDB 管理插件",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "protocol": "kore.plugin.v1",
   "lifecycle": "lazy",
   "depth_level": "production",
@@ -51,7 +51,7 @@
   },
   "triggers": [],
   "requires_root": true,
-  "requires_kore": ">=0.1.15 <0.2.0",
+  "requires_kore": ">=0.1.15 <0.3.0",
   "resources": {
     "memory_mb": 8,
     "cpu_quota": "20%",
@@ -65,7 +65,7 @@
     "data",
     "ops"
   ],
-  "size_bytes": 2972435,
+  "size_bytes": 2972395,
   "root_actions": [
     {
       "id": "systemctl-start",
